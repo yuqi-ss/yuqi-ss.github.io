@@ -161,11 +161,15 @@ PPO clip ε=0.2 改变 surrogate 目标的激励，**不是把所有概率比硬
 | --- | --- | --- |
 | eval | success rate、episode return、latent penalty | 固定测试效果优先，reward 分解用于检查 shaping |
 | rollout | 采集进度、训练成功率、transition 数 | 不同波次场景不同，曲线波动不能单独证明退化或提升 |
-| actor | PPO loss、KL max、clip fraction、gradient norm、LR | 策略更新诊断，不要求 PPO loss 持续下降 |
-| critic | value loss、explained variance、values／returns mean | 价值拟合质量；reward 并不是 critic 打分 |
-| auxiliary | video FM、feature KL、真实监督量、latent MSE | 辅助目标是否生效；不能替代真实成功率 |
+| train/actor | policy loss、平均 K1 KL、clipped ratio、clip fraction、gradient norm、LR | 主 KL 是 mean(logp_old−logp_current)；提前停止 K3 最大值单列为隐藏诊断 |
+| train/critic | value loss、explained variance、values／returns mean、LR | 价值拟合质量；reward 并不是 critic 打分；未启用 value clipping 时不造假零值 |
+| train/video | video FM、feature KL、真实监督量 | 成功视频辅助目标；latent MSE 与环境扣分另外记录 |
 | correctness | 数值 KL、有效样本比例、有效监督覆盖与缺失 | 采样重算一致性及真实未来完整性 |
-| perf | 完整 step／rollout／学习／保存耗时、节点 GPU | 分开观察仿真、推理、学习和阶段切换 |
+| env / eval | success_once、return、真实 episode length、latent penalty | 成功率、完整回报与实际执行步数；不以 chunk 数乘32冒充长度 |
+| time | 完整 step／rollout／学习／保存／重载／评估耗时 | 明确每阶段计时边界，不把 learner 时间叫作完整 step |
+| perf | episode 吞吐、模型 token 吞吐、显存、实际节点 GPU | 单位和节点身份明确；MFU 未标定时不上传伪造值 |
+
+新的上传契约使用 RLinf 风格分组。`train/actor/clipped_ratio` 是裁剪后概率比的均值，不是裁剪比例；平均 K1 KL 允许有限样本负值，原先 K3 最大值不改名冒充平均值。`train/loss` 仅表示 PPO 阶段实际加权目标，不与视频阶段任意相加。旧实验缺少的指标不回填伪造历史。
 
 数值门槛：采样重算 Gaussian KL≤0.01，有效样本比例≥0.90，canonical-old／behavior 权重≤4。有效 latent 监督覆盖率应为1、应有但缺失的记录应为0；正常短尾不计作监督缺失。`count_1–16` 是小批次大小的直方图，只保留本地排障记录。
 
