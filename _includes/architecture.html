@@ -1,0 +1,39 @@
+<figure class="architecture" aria-labelledby="architecture-caption">
+  <div class="figure-bar"><span class="figure-label">FIG. 01 / ONLINE LEARNING LOOP</span><div class="diagram-filters" aria-label="突出显示训练路径"><button type="button" data-focus="all" aria-pressed="true">完整链路</button><button type="button" data-focus="sample" aria-pressed="false">采样</button><button type="button" data-focus="ppo" aria-pressed="false">PPO</button><button type="button" data-focus="video" aria-pressed="false">成功视频</button></div></div>
+  <div class="diagram-scroll"><svg viewBox="0 0 1040 780" role="img" aria-labelledby="diagram-title diagram-desc">
+    <title id="diagram-title">GoalWAM RL 条件、联合采样和两条更新路径</title>
+    <desc id="diagram-desc">指令经冻结 Reasoner，图像经冻结 Wan VAE，49维状态经 action2llm，一同进入共享 Generator。联合视频 ODE 和单步动作 SDE 生成，执行动作前缀并记录轨迹。全部轨迹参与 PPO，成功轨迹另做视频 FM 和隐藏特征 KL；两条路径更新同一 Generator。</desc>
+    <defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="context-stroke"/></marker><pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".75" fill="#d9dedb"/></pattern></defs>
+    <rect width="1040" height="780" fill="url(#grid)"/>
+    <text x="36" y="38" class="column-label">01 / 条件</text><text x="386" y="38" class="column-label">02 / 采样与执行</text><text x="760" y="38" class="column-label">03 / 更新</text>
+    <g class="diagram-layer" data-path="sample">
+      <g class="node frozen"><rect x="32" y="70" width="268" height="82" rx="7"/><text x="50" y="100" class="node-title">任务指令 → Reasoner</text><text x="50" y="125" class="node-sub">FROZEN · 语言条件</text></g>
+      <g class="node frozen"><rect x="32" y="182" width="268" height="106" rx="7"/><text x="50" y="212" class="node-title">当前 / 历史 / 目标 RGB</text><text x="50" y="239" class="node-sub">Wan2.2 VAE · 冻结</text><text x="50" y="263" class="node-sub">干净条件；目标加 goal embed</text></g>
+      <g class="node"><rect x="32" y="318" width="268" height="82" rx="7"/><text x="50" y="348" class="node-title">49维当前实测状态</text><text x="50" y="375" class="node-sub">action2llm · 内部补齐到64维</text></g>
+      <path class="edge sample" d="M300 111 H333 V224 H372"/><path class="edge sample" d="M300 235 H372"/><path class="edge sample" d="M300 359 H333 V246 H372"/>
+      <g class="node generator"><rect x="372" y="182" width="288" height="106" rx="7"/><text x="393" y="215" class="node-title">同一份最新 Generator</text><text x="393" y="242" class="node-sub">regular 权重 · 联合速度场</text><text x="393" y="266" class="node-sub">PPO 与成功视频共同更新</text></g>
+      <path class="edge sample" d="M450 288 V326"/><path class="edge sample" d="M580 288 V326"/>
+      <g class="node"><rect x="354" y="326" width="154" height="99" rx="7"/><text x="369" y="356" class="node-title">llm2vae</text><text x="369" y="383" class="node-sub">视频：10步 ODE</text><text x="369" y="407" class="node-sub">Euler · 保留未来</text></g>
+      <g class="node"><rect x="526" y="326" width="154" height="99" rx="7"/><text x="540" y="356" class="node-title">llm2action</text><text x="540" y="383" class="node-sub">48步动作</text><text x="540" y="407" class="node-sub">一次 SDE + ODE</text></g>
+      <path class="edge sample" d="M430 425 V461 H486"/><path class="edge sample" d="M603 425 V461 H548"/>
+      <g class="node"><rect x="372" y="461" width="288" height="82" rx="7"/><text x="393" y="491" class="node-title">执行前缀 → 再观测</text><text x="393" y="518" class="node-sub">最多32步；实际未来与成功判定</text></g>
+      <path class="edge sample" d="M516 543 V578"/>
+      <g class="node"><rect x="372" y="578" width="288" height="82" rx="7"/><text x="393" y="608" class="node-title">记录这段交互与回合结果</text><text x="393" y="635" class="node-sub">条件 · SDE 转移 · 真实未来 · 版本</text></g>
+      <path class="edge feedback" d="M372 502 H324 V443 H164 V400"/><text x="35" y="459" class="edge-note">下一次交互，重新测量</text>
+    </g>
+    <g class="diagram-layer" data-path="ppo">
+      <path class="edge ppo" d="M660 610 H710 V139 H748"/>
+      <g class="node ppo"><rect x="748" y="70" width="260" height="142" rx="7"/><text x="769" y="102" class="node-title">PPO + critic / GAE</text><text x="769" y="130" class="node-sub">成功与失败轨迹都使用</text><text x="769" y="155" class="node-sub">任务回报 + 可选 latent 惩罚</text><text x="769" y="183" class="node-sub">更新 Generator + 动作映射</text></g>
+      <path class="edge ppo feedback" d="M748 139 H691 V166 H516 V182"/>
+    </g>
+    <g class="diagram-layer" data-path="video">
+      <path class="edge video" d="M660 635 H728 V410 H748"/>
+      <g class="node success"><rect x="748" y="304" width="260" height="160" rx="7"/><text x="769" y="336" class="node-title">回合成功且有真实有效视频？</text><text x="769" y="368" class="node-sub">是 → video FM + 特征 KL</text><text x="769" y="395" class="node-sub">参考：冻结的初始 SFT</text><text x="769" y="428" class="node-sub">更新同一 Generator + 视频映射</text></g>
+      <path class="edge video feedback" d="M878 304 V265 H660"/>
+      <path class="edge muted" d="M878 464 V513"/><g class="node muted"><rect x="748" y="513" width="260" height="82" rx="7"/><text x="769" y="543" class="node-title">否 → 跳过视频辅助目标</text><text x="769" y="570" class="node-sub">PPO 仍可改变共享 Generator</text></g>
+    </g>
+    <line x1="33" y1="707" x2="1008" y2="707" stroke="#d4d9d3"/>
+    <circle cx="43" cy="738" r="5" fill="#58738b"/><text x="57" y="743" class="legend-text">采样与真实交互</text><circle cx="252" cy="738" r="5" fill="#b45c38"/><text x="266" y="743" class="legend-text">每轮 PPO</text><circle cx="426" cy="738" r="5" fill="#4d7c5f"/><text x="440" y="743" class="legend-text">仅成功视频</text><text x="716" y="743" class="legend-text">虚线：反馈或共享参数更新</text>
+  </svg></div>
+  <figcaption id="architecture-caption">更新作用于同一份 Generator，不是独立训练两个模型。箭头表示信息与更新关系，不表示已证明的性能提升。</figcaption>
+</figure>

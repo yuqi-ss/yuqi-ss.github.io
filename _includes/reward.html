@@ -1,0 +1,9 @@
+<div class="reward-demo" aria-labelledby="reward-title">
+  <div class="figure-bar"><span class="figure-label" id="reward-title">FIG. 03 / 奖励计算示意</span><span class="small-label">不是训练实测数据</span></div>
+  <div class="reward-layout"><div class="reward-controls">
+    <fieldset><legend>消融版本</legend><label><input type="radio" name="variant" value="0"/> A · 仅任务奖励</label><label><input type="radio" name="variant" value="0.05" checked/> B · 加 latent 惩罚</label></fieldset>
+    <fieldset><legend>回合结果</legend><label><input type="radio" name="success" value="1" checked/> 成功</label><label><input type="radio" name="success" value="0"/> 失败</label></fieldset>
+    <label class="slider-label" for="mse">有效 chunk 的相同 latent MSE <output id="mse-label" for="mse">0.30</output></label><input id="mse" type="range" min="0" max="2" step="0.01" value="0.30"/>
+    <p class="demo-note">假设回合共有8个 chunk，其中6个有合法视频；只演示未折扣总奖励。两个版本的视频 FM 与特征 KL 设置相同。</p>
+  </div><div class="reward-result" aria-live="polite"><span class="small-label">EPISODE RETURN</span><output id="reward-value">0.98875</output><p id="reward-equation">1 − 0.05 × 6/8 × 0.30</p><p id="reward-bound">B · 惩罚有界，不超过0.05</p></div></div>
+</div>

@@ -1,0 +1,16 @@
+<div class="explorer" aria-labelledby="sampler-title">
+  <div class="figure-bar"><span class="figure-label" id="sampler-title">FIG. 02 / 一个内层随机步</span><span class="small-label">点击1–4选择示例</span></div>
+  <div class="step-strip" role="group" aria-label="十步去噪，索引1到4可作为唯一动作SDE步">
+    <button type="button" data-step="0" disabled><span>0</span><small>ODE</small></button>
+    <button type="button" data-step="1" aria-pressed="false"><span>1</span><small>ODE</small></button>
+    <button type="button" data-step="2" aria-pressed="true" class="selected"><span>2</span><small>SDE</small></button>
+    <button type="button" data-step="3" aria-pressed="false"><span>3</span><small>ODE</small></button>
+    <button type="button" data-step="4" aria-pressed="false"><span>4</span><small>ODE</small></button>
+    <button type="button" data-step="5" disabled><span>5</span><small>ODE</small></button>
+    <button type="button" data-step="6" disabled><span>6</span><small>ODE</small></button>
+    <button type="button" data-step="7" disabled><span>7</span><small>ODE</small></button>
+    <button type="button" data-step="8" disabled><span>8</span><small>ODE</small></button>
+    <button type="button" data-step="9" disabled><span>9</span><small>ODE</small></button>
+  </div>
+  <p class="demo-note" id="sampler-output" aria-live="polite">示例：动作索引2使用 Gaussian SDE；其余9步与全部视频步使用 ODE。真实 rollout 均匀随机抽取，不由此按钮控制。</p>
+</div>
