@@ -1,22 +1,31 @@
 "use strict";
 
 // These pure functions are also exercised by Node before publication.
-function episodeReward(success, budget, mse, chunks = 8, observed = 6) {
-  if (![success, budget, mse, chunks, observed].every(Number.isFinite) ||
-      ![0, 1].includes(success) || budget < 0 || budget >= 1 || mse < 0 ||
-      !Number.isInteger(chunks) || !Number.isInteger(observed) || chunks < 1 || observed < 0 || observed > chunks) {
-    throw new RangeError("Invalid reward demonstration inputs");
-  }
-  const penalty = budget * observed / chunks * Math.min(mse, 1);
-  return {penalty, total: success - penalty};
+const ACTION_COORDINATES = 32 * 14;
+const KL_THRESHOLD = 0.02 / ACTION_COORDINATES;
+
+function flowDppoExample(advantage, meanShift, sampleNoise) {
+  if (![advantage, meanShift, sampleNoise].every(Number.isFinite)) throw new RangeError("Invalid Flow-DPPO example inputs");
+  const meanKl = meanShift ** 2 / 2;
+  const logRatio = sampleNoise * meanShift - meanKl;
+  const ratio = Math.exp(logRatio);
+  const pushFurther = (logRatio > 0 && advantage > 0) || (logRatio < 0 && advantage < 0);
+  const masked = meanKl >= KL_THRESHOLD && pushFurther;
+  return {meanKl, ratio, masked, contributes: advantage !== 0 && !masked};
 }
 
-function stochasticLabel(index, selected) {
-  if (![1, 2, 3, 4].includes(selected)) throw new RangeError("SDE step must be in 1–4");
-  return index === selected ? "SDE" : "ODE";
+function stochasticLabel(index) {
+  if (!Number.isInteger(index) || index < 0 || index > 9) throw new RangeError("Denoising index must be in 0–9");
+  return index === 2 || index === 4 ? "SDE" : "ODE";
 }
 
-if (typeof module !== "undefined") module.exports = {episodeReward, stochasticLabel};
+function samplerDescription(index) {
+  if (stochasticLabel(index) !== "SDE") throw new RangeError("Select one of the two SDE stages");
+  if (index === 2) return "索引 2 是较早的随机步，使用 0.99 × 该动作块的 GAE 优势。它有独立的高斯均值、ratio 和 KL。";
+  return "索引 4 是较晚的随机步，使用该动作块的完整 GAE 优势。它同样单独计算高斯均值、ratio 和 KL。";
+}
+
+if (typeof module !== "undefined") module.exports = {flowDppoExample, stochasticLabel, samplerDescription};
 
 if (typeof document !== "undefined") {
   const on = (selector, event, fn) => document.querySelectorAll(selector).forEach(el => el.addEventListener(event, fn));
@@ -27,27 +36,39 @@ if (typeof document !== "undefined") {
   });
   on("[data-step]:not(:disabled)", "click", event => {
     const selected = Number(event.currentTarget.dataset.step);
-    document.querySelectorAll("[data-step]").forEach(button => {
+    document.querySelectorAll("[data-step]:not(:disabled)").forEach(button => {
       const active = Number(button.dataset.step) === selected;
       button.classList.toggle("selected", active);
-      if (!button.disabled) button.setAttribute("aria-pressed", String(active));
-      button.querySelector("small").textContent = stochasticLabel(Number(button.dataset.step), selected);
+      button.setAttribute("aria-pressed", String(active));
     });
-    document.querySelector("#sampler-output").textContent = `示例：动作索引${selected}使用 Gaussian SDE；其余9步与全部视频步使用 ODE。真实 rollout 均匀随机抽取，不由此按钮控制。`;
+    document.querySelector("#sampler-output").textContent = samplerDescription(selected);
   });
 
-  function updateReward() {
-    const success = Number(document.querySelector('input[name="success"]:checked').value);
-    const budget = Number(document.querySelector('input[name="variant"]:checked').value);
-    const mse = Number(document.querySelector("#mse").value);
-    const {penalty, total} = episodeReward(success, budget, mse);
-    document.querySelector("#mse-label").textContent = mse.toFixed(2);
-    document.querySelector("#reward-value").textContent = total.toFixed(5);
-    document.querySelector("#reward-equation").textContent = `${success} − ${budget.toFixed(2)} × 6/8 × ${Math.min(mse, 1).toFixed(2)} = ${total.toFixed(5)}`;
-    document.querySelector("#reward-bound").textContent = budget === 0 ? "A · 无 latent 扣分；保留成功视频 FM 与 KL" : `B · 本例扣分 ${penalty.toFixed(5)}；回合预算上限0.05`;
+  function updateMaskExample() {
+    const advantage = Number(document.querySelector('input[name="advantage"]:checked').value);
+    const meanShift = Number(document.querySelector("#mean-shift").value);
+    const sampleNoise = Number(document.querySelector("#sample-noise").value);
+    const {meanKl, ratio, masked, contributes} = flowDppoExample(advantage, meanShift, sampleNoise);
+    const signed = (value, digits) => `${value > 0 ? "+" : ""}${value.toFixed(digits)}`.replace("-", "−");
+    const scientific = value => value === 0 ? "0" : value.toExponential(3).replace("-", "−");
+    document.querySelector("#mean-shift-label").textContent = signed(meanShift, 3);
+    document.querySelector("#sample-noise-label").textContent = signed(sampleNoise, 1);
+    document.querySelector("#mask-result").textContent = masked ? "屏蔽梯度" : contributes ? "保留梯度" : "零优势";
+    document.querySelector("#mask-ratio").textContent = `ratio ${ratio.toFixed(4)}`;
+    document.querySelector("#mask-kl").textContent = `坐标平均 KL ${scientific(meanKl)} · 阈值 ${scientific(KL_THRESHOLD)}`;
+    document.querySelector("#mask-joint").textContent = `同一转移的联合 KL ${(meanKl * ACTION_COORDINATES).toFixed(5)}`;
+    let reason = "优势为 0，当前转移的 Actor 损失为 0。";
+    if (masked) {
+      reason = advantage > 0 ? "KL 达到阈值，正优势样本的概率已升高。" : "KL 达到阈值，负优势样本的概率已降低。";
+    } else if (contributes) {
+      reason = meanKl < KL_THRESHOLD ? "KL 低于阈值，保留该转移的贡献。" : "KL 达到阈值，优势方向仍允许这条更新。";
+    }
+    document.querySelector("#mask-reason").textContent = reason;
   }
-  on('input[name="success"], input[name="variant"], #mse', "input", updateReward);
-  updateReward();
+  if (document.querySelector("#mask-result")) {
+    on('input[name="advantage"], #mean-shift, #sample-noise', "input", updateMaskExample);
+    updateMaskExample();
+  }
   on("#print-page", "click", () => window.print());
 
   const menu = document.querySelector(".sidebar details");

@@ -3,26 +3,33 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <meta name="description" content="GoalWAM-RL 维护中的技术设计：混合 ODE/SDE PPO、在线成功视频 FM、隐藏特征 KL 与有界 latent reward。"/>
+  <meta name="description" content="GoalWAM 在 RoboTwin 上的双步 Flow-DPPO 实现，涵盖关节动作采样、方向性 KL 掩码、Critic 和验证记录。"/>
   <meta name="theme-color" content="#f6f5f0"/>
-  <meta property="og:title" content="GoalWAM — RL Design"/>
-  <meta property="og:description" content="从策略采样到在线视频学习。一份明确方法依据、实现契约与验证边界的设计记录。"/>
+  <meta property="og:title" content="GoalWAM — Flow-DPPO"/>
+  <meta property="og:description" content="从机器人动作生成到策略更新，逐项对照 GoalWAM-RL、DPPO 和 Flow-DPPO。"/>
   <meta property="og:type" content="article"/>
   <link rel="canonical" href="https://yuqi-ss.github.io/"/>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml"/>
   <link rel="stylesheet" href="assets/style.css"/>
   <script src="assets/site.js" defer></script>
-  <title>GoalWAM — RL Design</title>
+  <title>GoalWAM — Flow-DPPO</title>
 </head>
 <body>
   <a class="skip-link" href="#main">跳至正文</a><div class="reading-progress" aria-hidden="true"></div>
   <header class="topbar"><a class="wordmark" href="#"><span class="brand-mark" aria-hidden="true">G<span>↗</span></span>GoalWAM<span class="brand-divider">/</span><span class="brand-sub">RESEARCH NOTES</span></a><a class="repo-link" href="https://github.com/yuqi-ss/yuqi-ss.github.io">GitHub ↗</a></header>
   <div class="page-layout">
     <aside class="sidebar"><details open><summary>本页目录 <span>⌄</span></summary><nav aria-label="设计文档目录">{{TOC}}</nav></details><div class="side-meta"><span class="status-dot"></span> MAINTAINED DESIGN<br/><span>版本 {{VERSION}}<br/>审阅 {{DATE}}</span><a href="design.md" download>下载 Markdown ↓</a><button type="button" id="print-page">打印 / 保存 PDF ↗</button></div></aside>
-    <main id="main"><section class="hero" aria-labelledby="page-title"><p class="eyebrow">WORLD–ACTION MODEL · ONLINE REINFORCEMENT LEARNING</p><h1 id="page-title">GoalWAM<span>RL Design<span class="title-period">.</span></span></h1><p class="hero-description">让动作策略与视频预测，在真实交互中共同学习。</p><p class="hero-detail">PPO + 成功视频 Flow Matching + 隐藏特征 KL<br/>以及可消融的有界 latent reward。</p><div class="hero-meta"><span><i class="status-dot"></i> 实现对照版</span><span>{{DATE}}</span><span>中文 / TECHNICAL NOTE</span></div></section>
-      <div class="scope-note"><span class="note-index">阅读范围</span><p>本文区分<b>论文依据、GoalWAM 适配与待验证假设</b>。源码已实现，不代表所有改动已部署；工程测试通过，不等于已证明任务收益。</p></div>
+    <main id="main">
+      <section class="hero" aria-labelledby="page-title">
+        <p class="eyebrow">WORLD–ACTION MODEL · ROBOTWIN</p>
+        <h1 id="page-title">GoalWAM<span>Flow-DPPO<span class="title-period">.</span></span></h1>
+        <p class="hero-description">在两个随机去噪步上学习关节动作策略。</p>
+        <p class="hero-detail">从 36k EMA 起步，使用方向性 KL 掩码、环境 Critic 与 GAE。<br/>逐项对照 GoalWAM-RL、机器人 DPPO 和 Flow-DPPO。</p>
+        <div class="hero-meta"><span>{{DATE}}</span><a href="#sampling">看采样与 KL</a><a href="#references">看三套实现对照</a><a href="#metrics-validation">看验证结果</a></div>
+      </section>
+      <div class="scope-note"><span class="note-index">验证范围</span><p>已验证模型回放、梯度范围和首轮仿真启动。策略收益以完成优化后的固定场景评估为准。</p></div>
       <article class="document">{{CONTENT}}</article>
-      <footer class="footer"><div><strong>GoalWAM / RL Design</strong><p>维护方法，也维护结论的边界。</p></div><div><a href="design.md">正文源文件</a><a href="https://github.com/yuqi-ss/yuqi-ss.github.io/commits/main/">更新记录 ↗</a><span class="build-hash">DOC SHA {{HASH}}</span></div></footer>
+      <footer class="footer"><div><strong>GoalWAM / Flow-DPPO</strong></div><div><a href="design.md">正文源文件</a><a href="https://github.com/yuqi-ss/yuqi-ss.github.io/commits/main/">更新记录 ↗</a><span class="build-hash">DOC SHA {{HASH}}</span></div></footer>
     </main>
   </div>
 </body>

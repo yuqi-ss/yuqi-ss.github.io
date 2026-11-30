@@ -1,244 +1,204 @@
 ## 01 · 方案概览
 
-GoalWAM-RL 在同一份 Generator 上交替进行动作策略优化与成功视频学习。输入包括任务指令、当前及可选历史 RGB、目标 RGB 和49维实测状态。冻结的 Reasoner 与 Wan VAE 提供条件表示；Generator 联合预测未来视频和48步动作，每次最多执行前32步后重新观测。
+GoalWAM 在一次推理中联合生成未来视频和机器人动作。新一版 RoboTwin 强化学习从 **36k SFT EMA** 起步，在同一条 10 步去噪链上对两次动作高斯转移做 Flow-DPPO 更新。机器人照常执行生成后的关节动作前缀，并根据下一次观测重新规划。机器人 DPPO 提供环境动作块上的 Critic 与 GAE 结构，Flow-DPPO 提供单次去噪转移的方向性 KL 掩码。 [机器人 DPPO](https://arxiv.org/html/2409.00588v3#S4) · [Flow-DPPO](https://arxiv.org/html/2606.11025v2#S3.SS3)
 
-**每一轮都使用成功和失败轨迹进行 PPO；只有真实成功轨迹进入视频 flow matching 和隐藏特征 KL。** 失败轨迹仍能通过 PPO 改变共享 Generator，因此“失败不更新视频”仅指不执行该回合的视频辅助目标，不表示视频预测能力完全不受影响。
-
-| 对照版本 | 动作 PPO 的环境奖励 | 成功视频辅助目标 |
+| 层级 | 一条样本是什么 | 如何使用 |
 | --- | --- | --- |
-| A · 基础方案 | 终止任务成功奖励 | 视频 FM + 初始 SFT 隐藏特征 KL |
-| B · 加入 latent reward | 终止任务成功奖励 − 有界 latent 重构惩罚 | 与 A 相同 |
+| 环境回合 | 一个场景从初始化到成功或结束 | 成功回合末块获得 +1 |
+| 环境动作块 | 一次观测后生成 48 步、最多执行前 32 步 | Critic 输出一个值，Actor minibatch 按块计数 |
+| 内层去噪转移 | 同一个动作块上索引 2、4 的两次随机转移 | 分别计算 ratio 和 KL 掩码 |
+| 有效坐标 | 每次内层转移的 32 步 × 14 个 qpos 坐标 | 在 448 个坐标上平均 log-prob 差和解析 KL |
 
-当前训练配置对应 B。A 可通过将 latent episode budget 设为0构造；**这里列出的是消融定义，不代表 A/B 对照实验已经完成**。组合方案的有效性需要固定评估、多个随机种子和独立消融验证，不能由引用论文或数值测试直接推出。
+本页记录 **2026 年 11 月 30 日版本**的算法、配置和验收证据。验收覆盖采样、回放、反传和正式评估启动。策略收益由同协议的后续闭环评估确定。
 
 ## 02 · 一条完整的训练链路
 
-保留“条件 → 采样 → 执行与记录 → PPO → 成功分支视频学习”的拓扑。选择上方按钮可突出对应路径；下方文字提供无需交互的完整说明。
-
 <!-- ARCHITECTURE -->
 
-1. **构造条件**：指令进入冻结 Reasoner；RGB 经冻结 Wan VAE 编码。目标角色添加 goal embedding，当前、历史和目标条件保持干净。
-2. **联合生成**：当前 regular 权重产生动作／视频速度。采集视频走 Euler ODE；动作只在一个指定的内层步使用高斯 SDE，其余步走 ODE。
-3. **执行与观测**：完成10步去噪后输出48步动作，仿真最多执行前32步。记录真实执行长度、未来 RGB、任务成功判定和本次 SDE 转移。
-4. **动作更新**：按动作 chunk 构造奖励、critic 回报目标和 GAE，使用所有完整轨迹执行 PPO。采样旧策略在整轮内冻结，下一轮才使用发布后的新策略。
-5. **成功视频更新**：每条有合法视频前缀的成功轨迹均匀抽取一个 chunk，优化同一 Generator 的视频 FM 与特征 KL；失败轨迹不参与该目标。
-6. **发布与评估**：保存完整训练状态，独立加载 regular 和 EMA 两套权重验证，随后才推进下一轮。独立评估使用 EMA、10步原生 UniPC。
+1. **构造条件**。模型接收任务文字、当前 RGB、目标图像和机器人状态。Cosmos3-Nano 中的 Reasoner 与 Generator 处理条件，Wan VAE 编码视觉 latent。
+2. **联合去噪**。Generator 在同一计算中预测动作和视频速度。10 步中有两步在有效 qpos 前缀上注入随机探索。其余坐标和步骤按 Euler ODE 更新。
+3. **执行并封存**。将最终动作反归一化并转换为原生关节命令。环境最多执行前 32 步，记录实际步数和成功结果。一块保存两条可回放的去噪转移。
+4. **计算环境优势**。Critic 在动作执行前的外层观测上给出价值。用本波旧值和任务奖励计算 GAE，将块优势传给该块的两次去噪转移。
+5. **学习与发布**。同一波的采集策略数据担任固定锚点。Actor 用方向性 KL 掩码更新动作投影，Critic 用折扣真实回报独立拟合。通过 regular、EMA 权重重载后，检查点才用于下一波采集。
+6. **固定评估**。用排除出训练池的 100 个场景测试 EMA。评估使用相同的两步随机采样和固定评估随机流。
 
-## 03 · 采样与概率：我们到底在优化什么
+预训练仍以联合视频和动作 velocity flow matching 为目标，两项系数各为 10，Reasoner 与 Wan VAE 冻结。联合去噪保留视频和动作间的条件依赖。强化学习阶段，视频继续参与生成，视频 flow matching、视频 feature KL 和视频重构奖励系数均为 0。
 
-### 10步混合采样
+## 03 · 双 SDE 采样、概率与 KL 掩码
 
-当前采集契约为 `goalwam.hybrid_action_sde.early_half.v1`：10步、shift=2、guidance=1、noise level=0.5。按从噪声到数据的时钟，在零基索引 **1、2、3、4** 中均匀抽一个动作 SDE 步；索引0及5–9为 ODE。视频在所有步骤均为 ODE，但可能通过联合模型受动作随机性影响，不能声称混合采样下视频输出完全确定。
+### 在去噪中段探索
+
+| 设置 | 本版 |
+| --- | --- |
+| 积分器 | 10 步 Euler，shift 2，guidance 1 |
+| SDE 零基索引 | 2、4，时刻约为 0.875141 → 0.800240 和 0.714653 → 0.615917 |
+| 噪声系数与实际标准差 | 系数 0.419，两次转移的实际标准差约 0.303588、0.208359 |
+| 随机支持 | 计划执行前缀的 32 × 14 个 qpos 坐标 |
+| 其余位置 | 使用冻结的输出投影完成 ODE，包括最后一次积分 |
 
 <!-- EXPLORER -->
 
-随机转移保存步号、t、Δt、步前 latent、步后 latent、有效动作掩码、Gaussian mean 和 logprob。概率只在有效动作维度上计算；干净状态、padding 和视频不进入动作概率密度。模型使用 BF16；Gaussian 参数及 logprob 路径使用 FP32，部分统计归约使用 FP64。
+0.419 来自旧单步 SDE 的平均注入 latent 方差预算。改变插入位置会改变噪声经过后续去噪的传播，最终物理动作方差以实测为准。初始 latent 和两个 SDE 创新使用独立派生的随机流。末端输出沿用原生动作解码，后续去噪可以把较早的探索传递给实际执行的动作。
 
-**重要边界：PPO 使用的是一个内层高斯转移的条件概率，不是最终机器人命令的可计算边缘概率。** 这是一种明确的 conditional-transition surrogate。动作后处理、夹爪离散化和仅执行前缀后，不存在这里已证明的最终命令精确 likelihood。选择 SDE 步的分布固定时，其选择概率在新旧策略条件比值中抵消。
+在索引 2、4，实时 `llm2action` 输出只覆盖有效 qpos 前缀，其他坐标仍取冻结的 36k EMA 投影。其余积分步全部使用冻结投影。共享 Generator 保持冻结。在给定相同输入 latent 时，只有两个计分高斯的均值能随 Actor 更新变化。实际采样 latent 可能不同，后续的视频与动作仍能随它共同演化。
 
-π_RL 的混合 ODE/SDE 思路与 Flow-GRPO 的随机转移构造提供方法依据；早期窗口属于本实现的具体策略契约。改变窗口会改变采样策略，不能声称保持旧策略整体分布不变，也不能用连续时间边缘分布论证代替离散实现验证。[π_RL](https://arxiv.org/abs/2510.25889)、[Flow-GRPO](https://arxiv.org/abs/2505.05470)、[TempFlow-GRPO](https://arxiv.org/abs/2508.04324)。
+### 一次去噪转移的分数
 
-### 三种策略数值必须分开
-
-| 对象 | 含义 | 用途 |
-| --- | --- | --- |
-| sampled behavior | 在线采集实际记录的旧策略概率 | 保存真实采样 provenance |
-| canonical old | learner 数值路径下的冻结旧策略 | PPO 概率比的分母 |
-| current actor | 正在优化的当前策略 | PPO 概率比的分子 |
+设 `z = (x′ − μ_old) / σ` 为实际采样值的标准化残差，`u = (μ_new − μ_old) / σ` 为标准化均值位移。两边使用相同的实际转移标准差 `σ`，其计算包含积分步长开方。
 
 ```text
-ρ = exp(log p_current − log p_canonical_old)
-w = exp(log p_canonical_old − log p_behavior)   # detached
-L_policy = − E[ w · min(ρ Â, clip(ρ, 1−ε, 1+ε) Â) ]
+Δlogp = z × u − u² / 2                    逐坐标
+log ratio = mean(Δlogp)                   448 个有效坐标
+D = mean(u²) / 2                          每坐标解析 KL
+loss = 0                                 D ≥ δ 且 A 与 log ratio 同号
+loss = −A × exp(log ratio)               其余情况
 ```
 
-不能把采集 logprob 改写成重算值来制造 ratio=1。采样／重算 Gaussian KL、有效样本比例和重要性权重分别受数值验收控制。必要时同步拆小 microbatch，保留全部数据并维持跨卡全局样本均值；单样本仍不满足契约时明确失败。
+取均值再指数化相当于对联合密度比取 448 次方根。实际训练使用这个逐步 surrogate，并单独记录联合 KL。阈值 `δ = 0.02 / 448 ≈ 4.4643e−5` nats／坐标，是对应单步联合 KL 0.02 nats 的尺度换算。所有纳入该 minibatch 的转移都计入 loss 分母，包括被置零的项。 [Flow-DPPO 目标与掩码](https://arxiv.org/html/2606.11025v2#S3.SS3) · [UniRL 掩码实现](https://github.com/Tencent-Hunyuan/UniRL/blob/main/unirl/algorithms/flowdppo.py#L39-L85)
 
-## 04 · 两层奖励与成功视频目标
+**三个边界。** 用于 KL 掩码的是本波实际采集的旧策略，整波保持固定。冻结 36k 投影负责生成中的固定路径，对它的额外 KL penalty 系数为 0。本版的 KL 掩码在 loss 内生效，配置关闭了 PPO ratio clip 与更新后 KL 回退。对当前样本置零一项梯度后，其他样本仍可能通过共享权重改变这条转移的分布。 [Flow-DPPO 附录 E](https://arxiv.org/html/2606.11025v2#A5)
 
-### 有界的 latent reward
+按条件分解，旧策略到新策略的去噪路径 KL 等于沿旧路径对两项联合条件 KL 之和取期望。经固定解码后，最终动作分布的 KL 受路径 KL 上界约束。这里重算的是记录状态上的内层条件概率，最终关节命令的边缘概率并未求出。
 
-一条回合有 T 个实际动作 chunk，S 是仿真成功判定。当前奖励为：
+## 04 · 稀疏任务奖励与优势估计
 
-```text
-r_t = S · 1[t 是最后一个 chunk]
-      − (β / T) · observed_t · clip(latent_MSE_t / scale, 0, 1)
-
-β = 0.05，scale = 1.0；基础方案 A 使用 β = 0。
-```
-
-latent MSE 比较模型想象的未来视频 latent 与冻结 Wan VAE 编码的实际未来，排除干净的第一帧。**整条回合的惩罚最多0.05**：成功回报在[0.95, 1]，失败回报在[−0.05, 0]。这是未折扣总奖励的界；GAE 使用 γ=0.99、λ=0.95，并不使它成为无偏的最终成功率估计。
-
-该设计借鉴 WAM-RL 的重构信号，但**“任务奖励 + 小权重 Wan latent 惩罚”是 GoalWAM 的组合选择**。它不是 WAM-RL 已验证的像素 MSE 结论，也不是 potential-based shaping；即使奖励幅度有界，也不能证明最优策略不变。[WAM-RL](https://arxiv.org/abs/2606.17906)。
+成功回合只有最后一个环境动作块得到 +1，之前的块为 0。任务失败的回合各块为 0。环境规定的动作上限属于任务终止口径，基础设施超时在训练前排除。
 
 <!-- REWARD -->
 
-### 只监督真实有效的未来
-
-每执行4个动作捕获一帧，最多保存8个未来帧。视频编码使用满足 Wan 时序结构的真实前缀：4–7张未来观测使用“当前帧 + 前4张”，8张使用“当前帧 + 8张”。实际执行少于16步的尾段不进入视频重构；其余未构成完整组的尾帧保留时间戳，但不污染有效目标。
-
-缺失本应存在的观测是数据错误，不能当成零误差。仿真在成功终止时若跳过常规观测，只允许补读**当前真实终止步**上本来就该捕获的图像；不执行额外动作，不复制旧帧，不补造历史。
-
-### 成功视频 FM + 隐藏特征 KL
-
 ```text
-L_aux = 10 · L_video_FM + 0.01 · L_feature_KL
-L_feature_KL = KL( N(z_current, Σ_current) || N(z_SFT, Σ_SFT) )
+δₜ = rₜ + γ × V_old(sₜ₊₁) − V_old(sₜ)
+Aₜ = δₜ + γλδₜ₊₁ + (γλ)²δₜ₊₂ + …
+γ = 0.99，λ = 0.95
 ```
 
-z 是原生 Generator 的 noisy-video token 隐藏状态，不是输出速度均值。当前与参考网络共享噪声、时间步和条件；参考网络固定为初始 SFT。参考协方差在第一次有成功视频的波次对全局选中样本校准后冻结；当前统计用 EMA，variance floor=1e−4。协方差是 detached 估计，梯度通过当前配对特征均值传播。上述统计方案是本实现选择，需单独消融评估。
+`t` 以环境动作块计数，成功或达到任务时域后停止 bootstrap。Actor 使用整波更新前的 `V_old` 构建优势，在环境动作块上标准化。两个去噪转移共用这块的优势，较早的索引 2 再乘 0.99，索引 4 权重为 1。环境折扣与去噪折扣分别控制奖励在两个时间尺度上的传递。 [GAE](https://arxiv.org/abs/1506.02438) · [DPPO 外层优势与去噪折扣](https://arxiv.org/html/2409.00588v3#S4)
 
-视频训练的未来动作通道全部无效并置零，避免把模型自己预测的动作当作实测监督；当前干净状态仍然保留。全局没有成功有效视频时，跳过整个视频优化步骤。局部空成功 rank 仅为 FSDP 对齐执行零权重 dummy，不贡献损失或协方差。
+Critic 用观察到的折扣 Monte Carlo 回报拟合 `V(sₜ)`，末层零初始化，单独训练四遍。一次环境动作块只产生一个价值样本。
 
-## 05 · 参数、critic 与优化边界
+## 05 · Actor、Critic 与更新预算
 
-| 模块 | PPO 阶段 | 成功视频阶段 |
-| --- | --- | --- |
-| Reasoner、Wan VAE | 冻结 | 冻结 |
-| Generator `moe_gen`、`time_embedder` | 更新 | 更新同一份参数 |
-| `action2llm`、`llm2action`、`action_modality_embed` | 更新 | 无梯度，不更新 |
-| `vae2llm`、`llm2vae`、`goal_vision_embed` | 无梯度，不更新 | 更新 |
-| critic value head | 更新，输入特征 detach | 不更新 |
-| 初始 SFT reference | 冻结 | 冻结 |
+### 哪些参数会改变
 
-critic 读取样本级 pooled hidden features、49维状态、49维有效掩码和时间信息，经两层256维 tanh MLP 输出标量。GAE 以动作 chunk 为外层宏步。价值头估计后续回报，**不负责生成任务成功奖励**。
+| 模块 | 在线更新 |
+| --- | --- |
+| `llm2action` | Actor 唯一在线更新的模型模块，仅索引 2、4 的 qpos 前缀进入策略目标 |
+| 共享 Generator、时间嵌入、输入投影、视频输出头 | 冻结，参与联合生成 |
+| Reasoner、Wan VAE、36k EMA 参考动作投影 | 冻结 |
+| Critic MLP | 用独立优化器更新 |
 
-PPO clip ε=0.2 改变 surrogate 目标的激励，**不是把所有概率比硬截在[0.8, 1.2]，也不是更新幅度的数学保证**。额外使用 target KL=0.02：候选 minibatch 超阈值时丢弃该候选梯度并提前结束。梯度裁剪阈值为1，采用 FP32 master AdamW；不添加未实现的 entropy bonus 或 value clipping。
+Critic 输入共 **5,648 维**。当前视图和目标的 48 通道 VAE latent 各池化到 4×4，共 1,536 维；冻结文本 embedding 平均后占 4,096 维；再拼接模拟器实测的 14 维 qpos 和两个动作预算时钟。时钟记录已用预算比例及剩余动作数除以 768。两层 256 单元 Tanh MLP 输出一个标量。特征来自执行前观测，与采样种子、抽到的去噪状态和回合结果无关。
 
-模型权重 EMA decay=0.99，在每次实际 PPO／视频 optimizer step 后更新；它与特征协方差 EMA 是不同状态。采集用 regular，固定评估用 EMA，所以训练采集成功率不能直接当作相同条件下的评估成功率。[PPO](https://arxiv.org/abs/1707.06347)、[GAE](https://arxiv.org/abs/1506.02438)。
+### 全局批次与实际 optimizer step
+
+| 配置 | 本版 |
+| --- | --- |
+| Actor 波次访问 | 有效块遍历一遍，每个块的两条转移进入同一批 |
+| 全局 Actor minibatch | 上限 2,048 个环境动作块，数据充足时均衡分为至少两个非空批 |
+| 单卡 replay microbatch | 1 个环境动作块 |
+| Actor AdamW | LR 1.4e−6，betas (0.9, 0.999)，ε 1e−8，weight decay 0，FP32 master |
+| Critic 优化器 | LR 1.1e−4，betas (0.9, 0.95)，weight decay 0，每波拟合四遍 |
+| Actor 梯度与 EMA | 梯度范数上限 1.0，EMA decay 0.99，只在实际 Adam step 后更新 |
+
+第一批开始时新旧策略相同，KL 掩码基本不会触发。后续 minibatch 仍和同一批采集权重比较，此时才可能出现有效掩码。均衡切分避免少量尾样本单独承担一步完整 Actor 更新。跨卡没有有效 Actor 梯度的 minibatch 跳过 Adam 和 EMA。
 
 ## 06 · 系统架构与模块契约
 
-| 角色 | 责任 | 对外契约 |
+| 角色 | 责任 | 校验 |
 | --- | --- | --- |
-| coordinator | 选取场景、组织 rollout／learn／eval、检查发布状态 | 单写者锁；只有 verified checkpoint 才推进消费游标 |
-| node worker | 监督节点上的子任务，输出真实日志、心跳和收据 | 任务绑定 worker session、配置指纹和 task ID；完成任务不重复执行 |
-| rollout service | 条件处理、混合采样、保存转移、接收真实未来 | policy version 和 sampler contract 固定；不同 session 的未来不能串线 |
-| simulator | 执行动作前缀、按动作时钟捕图、判定成功 | 场景／seed／指令绑定；明确实际执行长度和基础设施错误 |
-| learner | PPO、critic、成功视频辅助目标、EMA、保存 | 分别归一化全部动作 transition 与真实成功 episode；数据版本隔离 |
-| evaluator | 独立固定场景评估，聚合奖励分解 | 不进入训练 manifest；不得复制训练 reward 作为 eval |
-| tracker | 由 coordinator 独占 SwanLab run | learner 只提交文件；指标在检查点重载验证后上传 |
+| Coordinator | 分层选取场景，组织采集、学习与评估，维护全局更新游标 | 等待发布收据后推进下一波 |
+| 推理服务 | 产生联合 latent 和最终 qpos，返回动作及两条去噪记录 | 验证采集权重、时钟、随机流和有效支持 |
+| 模拟器 | 执行动作前缀，保存实际步数、物理 qpos 与任务结果 | 区分任务失败、动作上限与基础设施超时 |
+| Learner | 同状态重算行为概率，分批更新 Actor，独立拟合 Critic | 检查 FP32 转移、跨卡归约、梯度和权重重载 |
+| Evaluator | 以固定场景与随机流独立执行 EMA 策略 | 场景排除出训练池，采样契约与训练一致 |
+| Tracker | 维护一个实验的全局步数和固定指标语义 | 将策略、价值、采集与评估指标分开记录 |
 
-职责划分参考 [verl](https://github.com/verl-project/verl) 的 actor／rollout／reference 与单一 Tracking，以及 [RLinf](https://github.com/RLinf/RLinf) 的具身环境／推理／训练边界；不宣称直接移植了它们的运行时。
+每个训练动作块记录两条顺序固定的去噪转移。每条保存完整的 FP32 联合输入 latent、448 个实际采样值、旧均值、旧逐坐标 log-prob 和实际时钟。两个转移共用环境条件、动作掩码和回合身份。保留完整输入 latent 可以在重算时复现视频和动作之间的条件耦合。
 
-默认同时申请训练与仿真资源，仿真准备与策略加载重叠。当前部署规模为2个训练／推理节点和2个仿真节点，每节点8张卡，仿真每卡4个 worker。训练与推理复用节点，阶段之间存在加载、清理和通信开销，不能只用 PPO kernel 时间估计完整 step。
+采集策略版本在同一波保持固定。Learner 从同一版本起步，在第一次优化前按有效坐标重算 log-prob。**整波最大绝对误差超过 1e−3 时拒收数据**，同时记录块平均误差。这项检查验证数据与执行路径的一致性。 [verl](https://github.com/verl-project/verl) · [RLinf](https://github.com/RLinf/RLinf)
 
 ## 07 · 数据、配置与断点续跑
 
-### 在线场景协议
+### Pass@2 分层场景
 
-当前使用10,000个固定仿真场景：50个任务 × clean／randomized 两种配置 × 每组100个 seed。每组保留最小 seed 的1个场景作为测试，共100个；其余9,900个进入训练。训练按 `seed + epoch` 打乱，跨遍历边界的一波内避免重复 case。
+同一 36k 策略对候选场景运行两次。两次均失败为 hard，一次成功为 medium，两次均成功单列。排除固定评估面板以后，训练池有标签的场景共 **8,065** 个，其中 hard 328 个、medium 657 个、两次均成功 7,080 个。
 
-**这不是离线 SFT `train_path`／`eval_path` 的数据划分。** 在线 PPO 数据和成功视频都来自当前策略实际交互。固定测试集覆盖每个任务与配置，但每组只有一个 seed，不能证明组内随机性已充分覆盖；测试过程中不自动扩充训练数据。
+| 每波采集 | Clean | Randomized | 合计 |
+| --- | --- | --- | --- |
+| Medium | 64 | 64 | 128 |
+| Hard | 64 | 64 | 128 |
+| 合计 | 128 | 128 | 256 |
 
-### 当前配置快照
+固定评估集覆盖 50 个 RoboTwin 任务，每个任务选一个 `demo_clean` 和一个 `demo_randomized` 场景，共 **100 个**。按 hard、medium、其余可用场景排序，评估场景从在线训练池剔除。训练采样随机流按波次固定，评估策略的随机流跨 checkpoint 保持一致。回合最多执行 **768 个物理动作**，并遵守更短的任务原生上限。
 
-| 配置 | 值与单位 |
+### 保存与恢复
+
+| 阶段 | 协议 |
 | --- | --- |
-| `actor.global_batch_size` | 256条完整 episode／rollout wave |
-| `actor.ppo_mini_batch_size` | 256条动作 transition／optimizer minibatch |
-| `actor.micro_batch_size` | 每张卡单次计算最多16条 transition |
-| `actor.ppo_epochs` | 2，可被 KL 条件提前结束 |
-| Generator／视频模块 LR | 1e−6 |
-| 动作模块 LR | 5e−6 |
-| critic LR | 1e−4 |
-| γ／GAE λ | 0.99／0.95 |
-| rollout／eval | regular + hybrid Euler／EMA + UniPC，均为10步 |
-| 评估频率 | 每10个完成更新；初始策略先评估 |
-| 检查点 | 每轮保存完整状态；每10步为保留里程碑 |
+| Step 0 | 用新的双 SDE 契约完成初始评估和新的首波数据采集 |
+| 在线采集 | 第一波用 36k EMA 起点，之后按已验证 checkpoint 的 regular 权重采集 |
+| 固定评估 | 使用 EMA、固定场景与随机流，正式评估和保存里程碑每十步一次 |
+| 原子发布 | 保存模型、EMA、Critic、各 rank 优化器与 RNG，重载两套策略权重，并写发布收据 |
+| 断点恢复 | 验证配置、策略版本、采样与记录 schema、随机状态和数据游标，避免为同一封存波次重复发布改动 |
 
-16是 microbatch 上限。尾批、不同 rank 的数据量和数值回退可使实际大小变化；梯度仍按全局 minibatch 样本数归一化，不因此改变256条 episode 的采集预算。
+历史单步或末端加噪记录可提供相同真实观测作为诊断输入。双 SDE 的训练转移由新采样器生成并封存，恢复时按对应的 sampler contract 与 schema 验证。
 
-### 恢复的原子边界
+## 08 · 指标与验证证据
 
-每轮保存模型、真实 EMA、critic、各 rank 优化器／master state、特征统计、Python／NumPy／Torch／CUDA RNG、配置指纹和数据 manifest。只有 bundle 完整且 regular、EMA 两套权重都通过独立重载，才写入发布收据。恢复时验证 world size、采样契约和配置；不通过重写日志游标假装更新已完成。
+### 读曲线时区分三个问题
 
-已封存但尚未消费的 rollout 可在相同 behavior checkpoint 下继续学习；已发布的更新不重复消费。未完成尝试保留诊断记录，不能伪装成完成。保留策略的“评估里程碑”和恢复所需的最新 checkpoint 是不同约束；清理训练资产需要独立审查，不由指标页面触发。
-
-## 08 · 指标与验证状态
-
-| 模块 | 日常必要指标 | 解释 |
-| --- | --- | --- |
-| eval | success rate、episode return、latent penalty | 固定测试效果优先，reward 分解用于检查 shaping |
-| rollout | 采集进度、训练成功率、transition 数 | 不同波次场景不同，曲线波动不能单独证明退化或提升 |
-| train/actor | policy loss、平均 K1 KL、clipped ratio、clip fraction、gradient norm、LR | 主 KL 是 mean(logp_old−logp_current)；提前停止 K3 最大值单列为隐藏诊断 |
-| train/critic | value loss、explained variance、values／returns mean、LR | 价值拟合质量；reward 并不是 critic 打分；未启用 value clipping 时不造假零值 |
-| train/video | video FM、feature KL、真实监督量 | 成功视频辅助目标；latent MSE 与环境扣分另外记录 |
-| correctness | 数值 KL、有效样本比例、有效监督覆盖与缺失 | 采样重算一致性及真实未来完整性 |
-| env / eval | success_once、return、真实 episode length、latent penalty | 成功率、完整回报与实际执行步数；不以 chunk 数乘32冒充长度 |
-| time | 完整 step／rollout／学习／保存／重载／评估耗时 | 明确每阶段计时边界，不把 learner 时间叫作完整 step |
-| perf | episode 吞吐、模型 token 吞吐、显存、实际节点 GPU | 单位和节点身份明确；MFU 未标定时不上传伪造值 |
-
-新的上传契约使用 RLinf 风格分组。`train/actor/clipped_ratio` 是裁剪后概率比的均值，不是裁剪比例；平均 K1 KL 允许有限样本负值，原先 K3 最大值不改名冒充平均值。`train/loss` 仅表示 PPO 阶段实际加权目标，不与视频阶段任意相加。旧实验缺少的指标不回填伪造历史。
-
-数值门槛：采样重算 Gaussian KL≤0.01，有效样本比例≥0.90，canonical-old／behavior 权重≤4。有效 latent 监督覆盖率应为1、应有但缺失的记录应为0；正常短尾不计作监督缺失。`count_1–16` 是小批次大小的直方图，只保留本地排障记录。
-
-**追踪修复状态：源码已实现并验证，下次启动生效。** 协调器在策略就绪前打开同一 run；learner 不初始化 SDK，避免子进程正常结束时把整次实验标为完成。GPU 从实际角色／节点每30秒采样；过期、缺失、旧 session 数据明确标为不可用。当前正在运行的不可变快照不会自动获得这些改动。
-
-MFU 尚未启用。仓库有 OmniMoT FLOPs 公式基础，但还需完成该 RL 多路径的分阶段记账并核实实际 GPU 的 BF16 理论峰值。GPU utilization 不能当作 MFU，未知值也不能写成0。[verl FLOPs 估算器](https://github.com/verl-project/verl/blob/main/verl/utils/flops_counter.py)。
-
-### 验证层级
-
-| 层级 | 已有依据 | 尚不能据此声称 |
-| --- | --- | --- |
-| P0 · 训练正确性 | 全局样本归一化、有效未来掩码、版本隔离的合成与回归检查 | 实际任务成功率提高 |
-| P1 · 策略契约 | 实际模型重算、数值门槛、真实保存重载与连续更新记录 | 内层 surrogate 等于最终命令的精确 likelihood |
-| P2 · 辅助目标 | 成功视频选择、隐藏特征和协方差恢复、无成功路径检查 | FM／KL 的独立收益或最佳系数 |
-| P3 · 生命周期 | 单入口、EMA、任务收据和原子恢复；追踪修复相关回归已通过 | 新追踪逻辑已部署到仍在运行的旧快照 |
-
-这些是工程验证，不是完整学术实验。仍需完成多轮更新后独立评估、跨 seed 稳定性、A/B 消融，以及模型适配的 MFU 标定。本页不发布未经整理的实时训练数字，也不承诺指标单调上升。
-
-### 工程性能与生命周期
-
-性能实现参考 [RLinf 的常驻 worker 与环境预取流程](https://github.com/RLinf/RLinf/blob/main/rlinf/runners/embodied_runner.py)，继续保持同步策略版本边界。
-
-| 模块 | 当前实现 | 验收边界 |
-| --- | --- | --- |
-| 检查点 | 各 rank 在写入完成后并行计算自身状态的 SHA256，再集中发布完整收据 | 保留完整校验覆盖与原子发布，不把合成摘要加速当作生产吞吐 |
-| 仿真 | 复用严格绑定的真实 warmup 凭据；原生 worker 跨轮常驻 | session、GPU、驱动、镜像、源码和观测契约必须一致；初始 RGB／状态校验保持严格 |
-| 环境准备 | 可与 learner 更新重叠，按已封存训练轨迹的实测耗时调度 | 第一条策略 RPC 等待新权重确认；不改变场景、seed、任务步数上限，也不使用测试集拟合调度成本 |
-| Learner | 保留模型、critic、优化器、EMA、统计和已保存 RNG | 两进程分片验证中，与保存后重载的第二轮模型及训练状态逐位一致；组合显存峰值仍需生产验收 |
-| 推理 | 常驻服务执行 regular／EMA 权重切换，默认单请求加精确单帧 VAE／token 缓存 | 真实观测的冷／热路径与权重切换对照均逐位一致，切换后清空缓存 |
-
-批处理与编译分别进行数值准入。已测的单请求缓存和编译路径动作、logprob 与 KL 差异均为0；batch=2 的归一化动作差异约0.0081，超过0.002门槛，因而保持关闭，没有放宽门槛。编译路径还受具体请求形状、权重和运行时凭据约束，当前不能与融合参数下的原地权重重载混用。
-
-**默认入口的源码已经更新；仍在运行的旧快照不会自动切换。** 跨轮原生 GPU 复用、训练与推理同时驻留的显存峰值及完整 step 提速，还需要在新快照实际运行后验收。这些工程优化没有改变 PPO、成功视频 FM、特征 KL 或 latent reward 的定义。
-
-## 09 · 从初版设计到当前实现
-
-| 初版表述 | 当前维护后的精确定义 |
+| 问题 | 指标 |
 | --- | --- |
-| “clip 限制更新幅度” | clip 修改 surrogate；再配合 KL 监控和提前停止，不作硬保证 |
-| “视频10步保持 UniPC” | 采集视频为 Euler ODE；独立 EMA 评估为原生 UniPC |
-| “10步里随机一步 SDE” | 当前固定版本仅从零基1–4抽一步，0和5–9为 ODE |
-| “失败不更新视频” | 失败不执行视频辅助目标；共享 Generator 仍被 PPO 更新 |
-| “latent 误差就是论文的奖励” | Wan latent + 小预算任务 shaping 是本实现适配，需独立验证 |
-| “视频 KL” | 是配对隐藏特征的 Gaussian KL，不是生成速度的 L2 或输出动作 KL |
-| “train／eval 数据” | 当前10,000在线场景的9,900／100划分，不沿用离线 SFT 划分 |
-| “同一 run id” | 还必须只有一个生命周期 owner，不能让每个 learner 各自 finish |
+| 采得是否正确 | 两步转移记录齐全，逐坐标重算最大绝对误差、块平均误差、实际执行长度 |
+| 优化是否生效 | Learner 记录 ratio、每坐标与联合 KL、Actor 梯度及实际 Adam 次数。跟踪器的 `train/actor/flow_dppo_*` 包括掩码比例、阈值与 minibatch 计数。Critic 查看回报拟合误差及 explained variance |
+| 机器人表现如何 | 固定集 `eval/success_once`、完整回合奖励与真实动作数；分开查看 clean、randomized 和任务分组 |
 
-### 更新规则
+`training/global_step` 表示完成的全局更新。滚动采集每波的场景或策略种子会变化，固定评估用于比较策略的闭环效果。发布报告同时注明采样器、权重类型和评估随机流。
 
-维护 `content/design.md` 作为正文源；图结构与交互分别位于 `_includes/` 和 `assets/site.js`。修改后构建、检查链接与产物，再提交至 main。本文的参数以审阅日期的配置快照为准，不声称自动同步每个在跑作业。
+### 2026 年 11 月 30 日验收快照
 
-审阅时应对照实现中的 `configs/rl_robotwin.yaml`、`rl/ALGORITHM.md`、`rl/ppo_math.py`、`docs/rl-video.md`、`rl/learner_v2.py` 与 `rl/coordinator_v2.py`。这里只公开经过整理的设计，不包含集群地址、账号凭据、训练数据、模型权重或内部绝对路径。
+| 检查 | 观察结果 |
+| --- | --- |
+| CPU 回归 | 62 项针对性检查通过，包含双进程 Gloo；一项旧配置 fixture 在两个版本中均失败，已从该组重跑排除 |
+| 四卡数值冒烟 | 用真实历史条件重新采样两步，训练采样与同种子评估的动作逐元素一致 |
+| Learner 回放 | 逐坐标 log-prob 重算最大绝对误差 `4.76837e−7` |
+| Actor 反传 | 梯度范数 `0.181693`，仅 `llm2action` 收到梯度 |
+| Critic 输入 | 捕获 5,646 维观测特征，换去噪种子后逐元素一致；learner 再加两个动作预算时钟 |
+| 正式启动 | 2026 年 11 月 30 日启动 4 卡训练、4+4 卡仿真；抽查 20 条 Step 0 评估记录，均匹配双 SDE 契约，18 条已包含实测执行结果并通过对应校验 |
 
-## 10 · 方法依据与参考文献
+冒烟只覆盖少量真实条件上的模型链路。正式启动证据覆盖初评过程，未包含完整 100 场景分数或正式 Actor 更新。闭环收益需要与双 SDE 自身 Step 0 基线在同一评估协议下比较。
 
-以下工作提供不同组件的方法依据，**没有一篇论文完整验证这里的所有组合和超参数**。
+## 09 · 从初版到双 SDE
 
-| 参考 | 本页采用的依据 | 不能直接外推的部分 |
+| 阶段 | 做法 | 促成的设计变化 |
 | --- | --- | --- |
-| [PPO · Schulman et al., 2017](https://arxiv.org/abs/1707.06347) | clipped policy surrogate、多 epoch minibatch 优化 | 不是硬概率比约束或单调改进保证 |
-| [GAE · Schulman et al., 2016](https://arxiv.org/abs/1506.02438) | 基于价值函数的优势估计 | 不证明本任务的 critic 已充分拟合 |
-| [Flow Matching · Lipman et al., 2023](https://arxiv.org/abs/2210.02747) | 条件速度场回归 | 不规定 GoalWAM 的49维状态或目标 embedding |
-| [Rectified Flow · Liu et al.](https://arxiv.org/abs/2209.03003) | 速度场驱动的 ODE 生成 | 不保证本混合离散采样器与另一求解器等价 |
-| [Score SDE · Song et al., 2021](https://arxiv.org/abs/2011.13456) | 概率流 ODE／SDE 理论背景 | 不直接证明有限步机器人策略分布不变 |
-| [Latent Diffusion · Rombach et al., 2022](https://arxiv.org/abs/2112.10752) | 在自编码器潜空间训练生成模型 | 不是 latent reward 有效性的实验依据 |
-| [Wan · Wan Team, 2025](https://arxiv.org/abs/2503.20314) / [Wan2.2](https://github.com/Wan-Video/Wan2.2) | 潜变量视频建模与 VAE 实现背景 | GoalWAM 结构和在线训练契约由本实现定义 |
-| [Flow-GRPO · Liu et al., 2025](https://arxiv.org/abs/2505.05470) | flow 的随机转移与 RL 优化机制 | 图像实验不能替代机器人实验 |
-| [MixGRPO · Li et al., 2025](https://arxiv.org/abs/2507.21802) | 窗口内 SDE／窗口外 ODE 的混合思路 | 不把窗口采样等同于我们的随机单步策略 |
-| [TempFlow-GRPO · He et al., 2025](https://arxiv.org/abs/2508.04324) | 随机分支步的位置与时间结构 | 不证明当前早期窗口的任务最优性 |
-| [π_RL · Chen et al.](https://arxiv.org/abs/2510.25889) | Flow-SDE、混合采样、PPO 与具身交互 | 本页的共享视频 Generator、latent shaping 并非直接复现 |
-| [WAM-RL · Qian et al., 2026](https://arxiv.org/abs/2606.17906) | 在线成功视频学习、特征正则与重构信号 | 不是本文小权重 Wan latent reward 组合的直接验证 |
-| [verl](https://github.com/verl-project/verl) / [verl-omni](https://github.com/verl-project/verl-omni) / [RLinf](https://github.com/RLinf/RLinf) | 模块职责、PPO 工程契约与指标组织 | 参考架构不等于复用全部运行时或获得性能保证 |
+| 初版联合优化 | 共享 Generator 接受动作 PPO 与成功视频 FM，曾设计隐藏特征 KL 和有界视频 latent 奖励 | 这些目标适合单独消融。新版先固定生成主体，保留任务成功奖励以对齐归因 |
+| 单步混合采样 | 每块从前半段随机选一处 SDE，旧 `chunk_level` 将 448 坐标 log-prob 求和，Actor 可更新共享 Generator | 只记录一个条件高斯时，共享权重仍可改变其它积分步。整波只做一次 Adam 更新时，clip 在该次反传前几乎不生效 |
+| 末端加噪尝试 | 在最终动作前缀上独立加噪以直接评分 | 同一批场景训练前成功数从旧版本的 119/256 到 56/256。采样器和随机流同时改变，这组观察用于排查基线行为，未单独估计加噪的因果效应 |
+| 双 SDE | 在两个中段位置采样，限制可学习输出支持，用冻结末段继续去噪 | 逐步评分可以覆盖全部可学习随机转移，保留模型自身的联合生成和原生动作执行链 |
+
+旧版视频重构奖励曾在任务奖励上叠加有界 latent 误差，成功视频分支也曾尝试用 FM 和配对隐藏特征约束。这些属于历史方案。机器人 DPPO 对 Can 和 Square 的对照发现，逐步探索较仅在最后加噪收敛更快，为回到去噪过程探索提供了额外依据，GoalWAM 的新采样位置和强度仍由本身的闭环评估验证。 [DPPO 多步探索消融](https://arxiv.org/html/2409.00588v3#A3.SS7) · [WAM-RL](https://arxiv.org/abs/2606.17906)
+
+## 10 · 方法对比与参考文献
+
+### 比较同一个训练单位
+
+| 维度 | 机器人 DPPO | Flow-DPPO 公开 SD3.5 配方 | GoalWAM 当前版本 |
+| --- | --- | --- | --- |
+| 奖励与优势 | 机器人环境奖励、观测 Critic 与 GAE | 完成图像后评分，计算同 prompt 的 GRPO 组优势 | 回合成功末块 +1、块级 Critic 和 GAE |
+| 随机转移 | Can／Square 状态版 DDPM 20 步，训练后 10 步 | 10 步中前半程随机 3 次 Flow-SDE | 同一 10 步混合链，固定 2、4 两步 |
+| ratio 归约 | 先截断逐坐标 log-prob，再对执行前缀的时间和坐标取平均 | 先在 latent 坐标平均 log-prob，再算逐步 ratio | 每步在计划执行前缀的 448 个 qpos 坐标平均 log-prob 差 |
+| 策略约束 | 随去噪位置变化的 PPO clip，Can／Square 从 0.001 到 0.01；公开配方用近似 KL 提前结束内循环 | 等方差高斯的逐坐标平均 KL 掩码，δ=1e−5；reference KL 可选，配方 β=0 | 方向性平均 KL 掩码，δ≈4.4643e−5；β=0 |
+| Actor 学习率与范围 | Can／Square 1e−4，后段去噪网络 | 3e−4，SD3.5 LoRA rank 32、alpha 64 | 1.4e−6，仅两步 qpos 输出投影 |
+| Critic 与折扣 | LR 1e−3，warmup 两轮；环境 γ=.999、λ=.95，去噪 γ=.99 | 图像配方没有 Critic 或 GAE | LR 1.1e−4，零值起步；环境 γ=.99、λ=.95，去噪 γ=.99 |
+| 每波数据与优化 | 50 并行环境；Can／Square 每环境每波 300／400 块，minibatch 7,500／10,000 个内层转移，10 遍 | 48×16 图像，两个不重叠 optimizer minibatches，每波遍历一遍 | 256 环境回合；minibatch 至多 2,048 环境块，两个内层转移同批，每波遍历一遍 |
+
+表中机器人 DPPO 以公开的 RoboMimic Can／Square 状态配方为准。采样与评分的标准差下限都是 0.1，逐坐标 log-prob 截到 `[-5, 2]`。Critic 拟合 GAE 加旧值。该配方设 `target_kl=1`，近似 KL 超限时结束剩余内循环，已执行的更新保留。论文对视觉输入和真机部署另有配置。 [ICLR 2025 论文](https://proceedings.iclr.cc/paper_files/paper/2025/file/c0749c39aaff9e9e4c91f7118bf21b1e-Paper-Conference.pdf) · [Can 配方](https://github.com/irom-princeton/dppo/blob/main/cfg/robomimic/finetune/can/ft_ppo_diffusion_mlp.yaml) · [Square 配方](https://github.com/irom-princeton/dppo/blob/main/cfg/robomimic/finetune/square/ft_ppo_diffusion_mlp.yaml) · [公开 loss](https://github.com/irom-princeton/dppo/blob/main/model/diffusion/diffusion_ppo.py#L79-L161) · [采集与学习](https://github.com/irom-princeton/dppo/blob/main/agent/finetune/train_ppo_diffusion_agent.py#L237-L362)
+
+Flow-DPPO 论文主实验用 64×16 张图像、噪声系数 .8，报告的掩码阈值为 Flow-SDE `1e−7`、CPS `1e−6`。CPS 的转移方差公式不同。公开 SD3.5 配方用 48×16 张图像、8 卡和 `eta=.7`，阈值见上表。参考模型 KL 与相对本波旧策略的 KL 掩码可以独立设置。阈值和学习率随各自模型及归约尺度解释。 [Flow-DPPO 论文与附录 F](https://arxiv.org/html/2606.11025v2#A6) · [NeurIPS 2026 会议目录](https://neurips.cc/Downloads/2026#:~:text=Flow%2DDPPO) · [UniRL SD3.5 配方](https://github.com/Tencent-Hunyuan/UniRL/blob/main/examples/diffusion/sd3/sd3_flowdppo.yaml) · [SDE 核与概率归约](https://github.com/Tencent-Hunyuan/UniRL/blob/main/unirl/sde/kernels.py#L136-L188)
+
+### 方法依据
+
+- **策略优化与优势估计。** PPO 提供基于重要性比率的 surrogate，GAE 用价值残差估计环境优势。 [PPO](https://arxiv.org/abs/1707.06347) · [GAE](https://arxiv.org/abs/1506.02438)
+- **速度场生成与随机采样。** Flow Matching 和 Rectified Flow 给出速度回归和 ODE 生成形式，Flow-GRPO 及 π_RL 提供在生成链上安排随机转移并做策略优化的实例。 [Flow Matching](https://arxiv.org/abs/2210.02747) · [Rectified Flow](https://arxiv.org/abs/2209.03003) · [Flow-GRPO](https://arxiv.org/abs/2505.05470) · [π_RL](https://arxiv.org/abs/2510.25889)
+- **视频与世界动作模型。** Wan 提供视觉 latent 建模背景，WAM-RL 提供世界动作模型中在线学习视频与动作的研究对照。GoalWAM 此版仍联合生成，优化目标集中于任务成功。 [Wan](https://arxiv.org/abs/2503.20314) · [WAM-RL](https://arxiv.org/abs/2606.17906)

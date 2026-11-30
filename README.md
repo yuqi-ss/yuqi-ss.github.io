@@ -1,7 +1,8 @@
 # GoalWAM — RL Design
 
-Maintained design note for GoalWAM online RL: PPO, successful-video flow matching,
-hidden-feature KL, and an ablatable bounded latent reconstruction reward.
+Maintained design note for GoalWAM online RL. The current revision covers the
+RoboTwin Flow-DPPO run, its sampler and Critic, validation, and comparison with
+the earlier GoalWAM PPO and the two reference implementations.
 
 Target public site: **https://yuqi-ss.github.io/**
 
@@ -25,7 +26,7 @@ python -m http.server 8000 --directory _site
 
 Open http://localhost:8000 for local preview. The deployed site is fully static;
 it has no runtime dependencies, external script CDNs, analytics or credential requirements.
-The architecture filter, sampler explorer and reward calculator run locally in the browser.
+The architecture filter, sampler explorer and KL mask calculator run locally in the browser.
 The full note remains readable without JavaScript.
 
 ## Publish with GitHub Pages
