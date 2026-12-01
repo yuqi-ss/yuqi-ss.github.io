@@ -310,6 +310,43 @@ h1>span {
   color:var(--ink);
   margin:32px 0 14px;
 }
+.result-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));
+  gap:16px;
+  margin:20px 0;
+}
+.result-card {
+  display:grid;
+  gap:4px;
+  padding:16px 20px;
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-top:3px solid var(--green);
+  border-radius:4px;
+}
+.result-card + .result-card {
+  border-top-color:var(--accent);
+}
+.result-method {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:2px 12px;
+  font-weight:650;
+  color:var(--ink);
+}
+.result-method span,.result-count {
+  font-size:12px;
+  font-weight:400;
+  color:var(--muted);
+}
+.result-card .result-rate {
+  font:normal clamp(36px,5vw,52px)/1.12 Georgia,"Times New Roman",serif;
+  font-variant-numeric:tabular-nums;
+  letter-spacing:-1.5px;
+}
 .document p {
   margin:0 0 21px;
 }

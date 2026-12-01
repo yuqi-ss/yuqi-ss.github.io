@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <meta name="description" content="GoalWAM 在 RoboTwin 上的双步 Flow-DPPO 实现，涵盖关节动作采样、方向性 KL 掩码、Critic 和验证记录。"/>
+  <meta name="description" content="GoalWAM 在 RoboTwin 上的在线强化学习，包含挂杯任务的 GRPO 和 PPO 实测成功率、策略更新时间及双步 Flow-DPPO 实现。"/>
   <meta name="theme-color" content="#f6f5f0"/>
   <meta property="og:title" content="GoalWAM — Flow-DPPO"/>
-  <meta property="og:description" content="从机器人动作生成到策略更新，逐项对照 GoalWAM-RL、DPPO 和 Flow-DPPO。"/>
+  <meta property="og:description" content="查看挂杯任务的在线成功率和 GPU 更新成本，以及 GoalWAM 的策略优化实现。"/>
   <meta property="og:type" content="article"/>
   <link rel="canonical" href="https://yuqi-ss.github.io/"/>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml"/>
@@ -23,11 +23,11 @@
       <section class="hero" aria-labelledby="page-title">
         <p class="eyebrow">WORLD–ACTION MODEL · ROBOTWIN</p>
         <h1 id="page-title">GoalWAM<span>Flow-DPPO<span class="title-period">.</span></span></h1>
-        <p class="hero-description">在两个随机去噪步上学习关节动作策略。</p>
-        <p class="hero-detail">从 36k EMA 起步，使用方向性 KL 掩码、环境 Critic 与 GAE。<br/>逐项对照 GoalWAM-RL、机器人 DPPO 和 Flow-DPPO。</p>
-        <div class="hero-meta"><span>{{DATE}}</span><a href="#sampling">看采样与 KL</a><a href="#references">看三套实现对照</a><a href="#metrics-validation">看验证结果</a></div>
+        <p class="hero-description">从挂杯在线训练到双步去噪策略优化。</p>
+        <p class="hero-detail">挂杯任务记录了 GRPO 和 PPO 的实测成功率与策略更新成本。双步 Flow-DPPO 从 36k EMA 起步，使用方向性 KL 掩码、环境 Critic 与 GAE。</p>
+        <div class="hero-meta"><span>{{DATE}}</span><a href="#hanging-mug-results">看挂杯实验结果</a><a href="#sampling">看采样与 KL</a><a href="#references">看三套实现对照</a></div>
       </section>
-      <div class="scope-note"><span class="note-index">验证范围</span><p>已验证模型回放、梯度范围和首轮仿真启动。策略收益以完成优化后的固定场景评估为准。</p></div>
+      <div class="scope-note"><span class="note-index">挂杯实测</span><p>在固定挂杯场景池中反复交互，用当波真实执行的 <b><code>env/success_once</code></b> 衡量任务完成表现。</p></div>
       <article class="document">{{CONTENT}}</article>
       <footer class="footer"><div><strong>GoalWAM / Flow-DPPO</strong></div><div><a href="design.md">正文源文件</a><a href="https://github.com/yuqi-ss/yuqi-ss.github.io/commits/main/">更新记录 ↗</a><span class="build-hash">DOC SHA {{HASH}}</span></div></footer>
     </main>

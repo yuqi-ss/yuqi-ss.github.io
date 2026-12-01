@@ -39,8 +39,8 @@ def build():
     body = body.replace("<table>", '<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>')
     body = body.replace("</table>", "</table></div>")
     page = (ROOT / "_includes/layout.html").read_text(encoding="utf-8")
-    replacements = {"CONTENT": body, "TOC": "\n".join(toc), "DATE": "2026-11-30",
-                    "VERSION": "2026.11.r4", "HASH": hashlib.sha256(original.encode()).hexdigest()[:12]}
+    replacements = {"CONTENT": body, "TOC": "\n".join(toc), "DATE": "2026-12-01",
+                    "VERSION": "2026.12.r1", "HASH": hashlib.sha256(original.encode()).hexdigest()[:12]}
     for marker, value in replacements.items():
         page = page.replace("{{" + marker + "}}", value)
     if "{{" in page:
