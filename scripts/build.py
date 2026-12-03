@@ -40,7 +40,7 @@ def build():
     body = body.replace("</table>", "</table></div>")
     page = (ROOT / "_includes/layout.html").read_text(encoding="utf-8")
     replacements = {"CONTENT": body, "TOC": "\n".join(toc), "DATE": "2026-12-03",
-                    "VERSION": "2026.12.r3", "HASH": hashlib.sha256(original.encode()).hexdigest()[:12]}
+                    "VERSION": "2026.12.r4", "HASH": hashlib.sha256(original.encode()).hexdigest()[:12]}
     for marker, value in replacements.items():
         page = page.replace("{{" + marker + "}}", value)
     if "{{" in page:
