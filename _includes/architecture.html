@@ -9,7 +9,7 @@
     </div>
   </div>
   <div class="diagram-scroll" tabindex="0" role="region" aria-label="可横向滚动的训练链路图"><svg viewBox="0 0 1040 735" role="img" aria-labelledby="diagram-title diagram-desc">
-    <title id="diagram-title">GoalWAM Flow-DPPO 采样、执行与独立价值训练</title>
+    <title id="diagram-title">GoalWAM-RL 采样、执行与独立价值训练</title>
     <desc id="diagram-desc">冻结的 Generator 根据任务指令、当前和目标图像以及实测状态联合生成视频与关节动作。动作去噪索引二和四使用高斯 SDE，在三十二乘十四的关节坐标上学习并评分。其余动作转移和视频使用冻结路径。环境给成功回合的最后一块加一。Critic 从干净观测估计回报并独立训练，冻结的旧价值参与 GAE。Actor 用同一块优势优化两次随机转移，方向 KL 掩码可屏蔽单个转移的梯度。</desc>
     <defs>
       <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="context-stroke"/></marker>
@@ -41,7 +41,7 @@
     <g class="diagram-layer" data-path="actor">
       <path class="edge ppo" d="M660 606 H718 V164 H748"/>
       <path class="edge ppo feedback" d="M748 107 H697 V353 H680"/>
-      <g class="node ppo"><rect x="748" y="70" width="260" height="150" rx="7"/><text x="769" y="103" class="node-title">Flow-DPPO Actor</text><text x="769" y="130" class="node-sub">每个随机步一个坐标平均 ratio</text><text x="769" y="155" class="node-sub">解析 KL + 优势方向掩码</text><text x="769" y="180" class="node-sub">仅更新这两步的关节输出</text></g>
+      <g class="node ppo"><rect x="748" y="70" width="260" height="150" rx="7"/><text x="769" y="103" class="node-title">Actor</text><text x="769" y="130" class="node-sub">每个随机步一个坐标平均 ratio</text><text x="769" y="155" class="node-sub">解析 KL + 优势方向掩码</text><text x="769" y="180" class="node-sub">仅更新这两步的关节输出</text></g>
     </g>
     <g class="diagram-layer" data-path="critic">
       <path class="edge critic" d="M660 636 H731 V594 H748"/>

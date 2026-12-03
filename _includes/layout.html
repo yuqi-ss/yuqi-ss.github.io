@@ -3,33 +3,32 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <meta name="description" content="GoalWAM 在 RoboTwin 上的在线强化学习，包含挂杯任务的 GRPO 和 PPO 实测成功率、策略更新时间及双步 Flow-DPPO 实现。"/>
+  <meta name="description" content="GoalWAM-RL 在 RoboTwin 上的在线强化学习。记录挂杯固定评估基线、历史 GRPO 与 PPO 成绩，以及当前双步去噪策略。"/>
   <meta name="theme-color" content="#f6f5f0"/>
-  <meta property="og:title" content="GoalWAM — Flow-DPPO"/>
-  <meta property="og:description" content="查看挂杯任务的在线成功率和 GPU 更新成本，以及 GoalWAM 的策略优化实现。"/>
+  <meta property="og:title" content="GoalWAM-RL"/>
+  <meta property="og:description" content="查看挂杯实验的初始成功率、历史训练表现与当前策略的设计取舍。"/>
   <meta property="og:type" content="article"/>
   <link rel="canonical" href="https://yuqi-ss.github.io/"/>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml"/>
   <link rel="stylesheet" href="assets/style.css"/>
   <script src="assets/site.js" defer></script>
-  <title>GoalWAM — Flow-DPPO</title>
+  <title>GoalWAM-RL</title>
 </head>
 <body>
   <a class="skip-link" href="#main">跳至正文</a><div class="reading-progress" aria-hidden="true"></div>
-  <header class="topbar"><a class="wordmark" href="#"><span class="brand-mark" aria-hidden="true">G<span>↗</span></span>GoalWAM<span class="brand-divider">/</span><span class="brand-sub">RESEARCH NOTES</span></a><a class="repo-link" href="https://github.com/yuqi-ss/yuqi-ss.github.io">GitHub ↗</a></header>
+  <header class="topbar"><a class="wordmark" href="#"><span class="brand-mark" aria-hidden="true">G<span>↗</span></span>GoalWAM-RL<span class="brand-divider">/</span><span class="brand-sub">RESEARCH NOTES</span></a><a class="repo-link" href="https://github.com/yuqi-ss/yuqi-ss.github.io">GitHub ↗</a></header>
   <div class="page-layout">
     <aside class="sidebar"><details open><summary>本页目录 <span>⌄</span></summary><nav aria-label="设计文档目录">{{TOC}}</nav></details><div class="side-meta"><span class="status-dot"></span> MAINTAINED DESIGN<br/><span>版本 {{VERSION}}<br/>审阅 {{DATE}}</span><a href="design.md" download>下载 Markdown ↓</a><button type="button" id="print-page">打印 / 保存 PDF ↗</button></div></aside>
     <main id="main">
       <section class="hero" aria-labelledby="page-title">
         <p class="eyebrow">WORLD–ACTION MODEL · ROBOTWIN</p>
-        <h1 id="page-title">GoalWAM<span>Flow-DPPO<span class="title-period">.</span></span></h1>
-        <p class="hero-description">从挂杯在线训练到双步去噪策略优化。</p>
-        <p class="hero-detail">挂杯任务记录了 GRPO 和 PPO 的实测成功率与策略更新成本。双步 Flow-DPPO 从 36k EMA 起步，使用方向性 KL 掩码、环境 Critic 与 GAE。</p>
+        <h1 id="page-title">GoalWAM-RL</h1>
+        <p class="hero-description">面向世界动作模型的在线强化学习。</p>
+        <p class="hero-detail">用 RoboTwin 挂杯任务对照早期 GRPO、PPO 与当前双步去噪策略，分别记录固定评估和在线采集表现。</p>
         <div class="hero-meta"><span>{{DATE}}</span><a href="#hanging-mug-results">看挂杯实验结果</a><a href="#sampling">看采样与 KL</a><a href="#references">看三套实现对照</a></div>
       </section>
-      <div class="scope-note"><span class="note-index">挂杯实测</span><p>在固定挂杯场景池中反复交互，用当波真实执行的 <b><code>env/success_once</code></b> 衡量任务完成表现。</p></div>
       <article class="document">{{CONTENT}}</article>
-      <footer class="footer"><div><strong>GoalWAM / Flow-DPPO</strong></div><div><a href="design.md">正文源文件</a><a href="https://github.com/yuqi-ss/yuqi-ss.github.io/commits/main/">更新记录 ↗</a><span class="build-hash">DOC SHA {{HASH}}</span></div></footer>
+      <footer class="footer"><div><strong>GoalWAM-RL</strong></div><div><a href="design.md">正文源文件</a><a href="https://github.com/yuqi-ss/yuqi-ss.github.io/commits/main/">更新记录 ↗</a><span class="build-hash">DOC SHA {{HASH}}</span></div></footer>
     </main>
   </div>
 </body>

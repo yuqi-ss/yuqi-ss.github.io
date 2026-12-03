@@ -1,6 +1,6 @@
 ## 01 · 方案概览
 
-GoalWAM 在一次推理中联合生成未来视频和机器人动作。新一版 RoboTwin 强化学习从 **36k SFT EMA** 起步，在同一条 10 步去噪链上对两次动作高斯转移做 Flow-DPPO 更新。机器人照常执行生成后的关节动作前缀，并根据下一次观测重新规划。机器人 DPPO 提供环境动作块上的 Critic 与 GAE 结构，Flow-DPPO 提供单次去噪转移的方向性 KL 掩码。 [机器人 DPPO](https://arxiv.org/html/2409.00588v3#S4) · [Flow-DPPO](https://arxiv.org/html/2606.11025v2#S3.SS3)
+GoalWAM-RL 对联合生成未来视频和机器人动作的 GoalWAM 模型做在线强化学习。当前挂杯实验从 **36k SFT EMA** 起步，在同一条 10 步去噪链上对两次动作高斯转移做策略更新。机器人执行生成后的关节动作前缀，并根据下一次观测重新规划。机器人 DPPO 提供环境动作块上的 Critic 与 GAE 结构，Flow-DPPO 提供单次去噪转移的方向性 KL 掩码。 [机器人 DPPO](https://arxiv.org/html/2409.00588v3#S4) · [Flow-DPPO](https://arxiv.org/html/2606.11025v2#S3.SS3)
 
 | 层级 | 一条样本是什么 | 如何使用 |
 | --- | --- | --- |
@@ -9,7 +9,7 @@ GoalWAM 在一次推理中联合生成未来视频和机器人动作。新一版
 | 内层去噪转移 | 同一个动作块上索引 2、4 的两次随机转移 | 分别计算 ratio 和 KL 掩码 |
 | 有效坐标 | 每次内层转移的 32 步 × 14 个 qpos 坐标 | 在 448 个坐标上平均 log-prob 差和解析 KL |
 
-下文记录双步 Flow-DPPO 的算法与数值验证，并汇总此前 RoboTwin 挂杯任务中 GRPO 和 PPO 的在线实测结果。
+下文记录当前双步去噪策略与数值验证，并列出 RoboTwin 挂杯任务的初始成功率、历史 GRPO 与 PPO 结果。
 
 ## 02 · 一条完整的训练链路
 
@@ -73,7 +73,7 @@ Aₜ = δₜ + γλδₜ₊₁ + (γλ)²δₜ₊₂ + …
 
 `t` 以环境动作块计数，成功或达到任务时域后停止 bootstrap。Actor 使用整波更新前的 `V_old` 构建优势，在环境动作块上标准化。两个去噪转移共用这块的优势，较早的索引 2 再乘 0.99，索引 4 权重为 1。环境折扣与去噪折扣分别控制奖励在两个时间尺度上的传递。 [GAE](https://arxiv.org/abs/1506.02438) · [DPPO 外层优势与去噪折扣](https://arxiv.org/html/2409.00588v3#S4)
 
-Critic 用观察到的折扣 Monte Carlo 回报拟合 `V(sₜ)`，末层零初始化，单独训练四遍。一次环境动作块只产生一个价值样本。
+Critic 用观察到的折扣 Monte Carlo 回报拟合 `V(sₜ)`，每波独立拟合四遍。当前挂杯配置沿用早期 PPO 的冻结位置价值先验，以执行前归一化实测状态和动作块索引给出初始估值。在线 MLP 学习对该估值的残差，末层仍为零初始化。一次环境动作块产生一个价值样本。
 
 ## 05 · Actor、Critic 与更新预算
 
@@ -86,20 +86,20 @@ Critic 用观察到的折扣 Monte Carlo 回报拟合 `V(sₜ)`，末层零初�
 | Reasoner、Wan VAE、36k EMA 参考动作投影 | 冻结 |
 | Critic MLP | 用独立优化器更新 |
 
-Critic 输入共 **5,648 维**。当前视图和目标的 48 通道 VAE latent 各池化到 4×4，共 1,536 维；冻结文本 embedding 平均后占 4,096 维；再拼接模拟器实测的 14 维 qpos 和两个动作预算时钟。时钟记录已用预算比例及剩余动作数除以 768。两层 256 单元 Tanh MLP 输出一个标量。特征来自执行前观测，与采样种子、抽到的去噪状态和回合结果无关。
+Critic 的可训练 MLP 输入共 **5,648 维**。当前视图和目标的 48 通道 VAE latent 各池化到 4×4，共 1,536 维。再拼接平均后的 4,096 维冻结文本 embedding、实测的 14 维 qpos 和两个动作预算时钟。两层 256 单元 Tanh MLP 输出一个标量，与冻结先验估值相加。输入来自执行前观测和回合进度。
 
 ### 全局批次与实际 optimizer step
 
 | 配置 | 本版 |
 | --- | --- |
 | Actor 波次访问 | 有效块遍历一遍，每个块的两条转移进入同一批 |
-| 全局 Actor minibatch | 上限 2,048 个环境动作块，数据充足时均衡分为至少两个非空批 |
+| 全局 Actor minibatch | `full_rollout`，梯度跨卡累积后每波执行一次 Adam 更新 |
 | 单卡 replay microbatch | 1 个环境动作块 |
 | Actor AdamW | LR 1.4e−6，betas (0.9, 0.999)，ε 1e−8，weight decay 0，FP32 master |
 | Critic 优化器 | LR 1.1e−4，betas (0.9, 0.95)，weight decay 0，每波拟合四遍 |
 | Actor 梯度与 EMA | 梯度范数上限 1.0，EMA decay 0.99，只在实际 Adam step 后更新 |
 
-第一批开始时新旧策略相同，KL 掩码基本不会触发。后续 minibatch 仍和同一批采集权重比较，此时才可能出现有效掩码。均衡切分避免少量尾样本单独承担一步完整 Actor 更新。跨卡没有有效 Actor 梯度的 minibatch 跳过 Adam 和 EMA。
+整波一次更新时，反传开始前的新旧策略权重一致，方向性 KL 掩码一般很少触发。更新幅度依靠学习率、梯度范数上限和受限的可训练范围控制，更新后的条件 KL 单独记录。跨卡没有有效 Actor 梯度时跳过 Adam 和 EMA。
 
 ## 06 · 系统架构与模块契约
 
@@ -117,7 +117,11 @@ Critic 输入共 **5,648 维**。当前视图和目标的 48 通道 VAE latent �
 
 ## 07 · 数据、配置与断点续跑
 
-### Pass@2 分层场景
+### 挂杯与多任务场景
+
+挂杯实验每波采集 **180** 个训练回合，干净与随机化场景各 90 个。留出的 **20** 个固定场景各占一半，用于 Step 0 和之后每 10 步的评估。
+
+RoboTwin 多任务配方还使用 Pass@2 难度分层。下表记录该配方的采集预算。
 
 同一 36k 策略对候选场景运行两次。两次均失败为 hard，一次成功为 medium，两次均成功单列。用于训练分层的有标签场景共 **8,065** 个，其中 hard 328 个、medium 657 个、两次均成功 7,080 个。
 
@@ -133,7 +137,7 @@ Critic 输入共 **5,648 维**。当前视图和目标的 48 通道 VAE latent �
 
 | 阶段 | 协议 |
 | --- | --- |
-| Step 0 | 用新的双 SDE 契约从 36k EMA 采集首波 |
+| Step 0 | 用 36k EMA 和当前双 SDE 契约完成初始固定评估 |
 | 在线采集 | 第一波用 36k EMA 起点，之后按已验证 checkpoint 的 regular 权重采集 |
 | 保存里程碑 | 按全局更新步数每十步保存 |
 | 原子发布 | 保存模型、EMA、Critic、各 rank 优化器与 RNG，重载两套策略权重，并写发布收据 |
@@ -143,24 +147,47 @@ Critic 输入共 **5,648 维**。当前视图和目标的 48 通道 VAE latent �
 
 ## 08 · 挂杯实测与数值验证
 
-<h3 id="hanging-mug-results">RoboTwin 挂杯在线成功率</h3>
+<h3 id="hanging-mug-results">初始成功率与训练前基线</h3>
 
-两次训练都在同一个挂杯任务里反复使用同一批 **180 个固定场景**，每波重新执行当前策略。这里用 `env/success_once` 表示这一波实际完成挂杯的回合占比，步号沿用训练日志。
+固定评估在留出的 20 个挂杯场景上执行 EMA 策略。首波在线 rollout 来自训练场景，用于训练首个更新。干净场景记作 C2C，随机化场景记作 C2R。
+
+| 实验 | Step 0 固定评估 | C2C | C2R | 第一波训练 rollout |
+| --- | ---: | ---: | ---: | ---: |
+| 历史 GRPO · 40k SFT EMA | **50% · 10 / 20** | 4 / 10 | 6 / 10 | 88 / 180 |
+| 历史 PPO · 40k SFT EMA | **50% · 10 / 20** | 4 / 10 | 6 / 10 | 86 / 180 |
+| 当前双步去噪策略 · 36k SFT EMA | **55% · 11 / 20** | 5 / 10 | 6 / 10 | 104 / 180 |
+
+两代实验的初始 checkpoint 和采样协议不同。每组训练后固定评估均以该组的 Step 0 为基线。**当前挂杯实验的训练后固定评估结果待验证。**
+
+### 当时的 GRPO 与 PPO
+
+两条历史实验都使用单步 SDE 的关节动作采样，Actor 更新动作投影与共享 Generator，视频 flow matching 关闭。两条实验都用任务成功作为奖励，每波各做一次全局 Adam 更新。
+
+| 项目 | GRPO | PPO |
+| --- | --- | --- |
+| 每波数据 | 45 个场景各用 4 个 policy seed，共 180 回合 | 180 个场景各执行一次，共 180 回合 |
+| 优势估计 | 同场景 4 条回合的 0/1 成功奖励标准化。全成或全败的组优势为零 | 成功回合末块得 +1。用预拟合 Critic 的估值计算逐动作块 GAE，`γ=.99, λ=.95` |
+| Actor 目标 | token-level ratio 与 clip，同一回合使用组优势 | action-level ratio 与 clip，使用各动作块的 GAE 优势 |
+| Critic 更新 | 无 Critic | 每波联合更新 Actor 与 Critic |
+
+优势估计和剪切目标分别沿用 [GRPO](https://arxiv.org/abs/2402.03300) 和 [PPO](https://arxiv.org/abs/1707.06347)。
+
+### 历史在线表现与固定评估
 
 <div class="result-grid">
   <div class="result-card">
-    <span class="result-method">GRPO <span>第 12 步</span></span>
+    <span class="result-method">GRPO <span>第 12 波在线 rollout</span></span>
     <strong class="result-rate">80.00%</strong>
-    <span class="result-count">144 / 180 回合成功</span>
+    <span class="result-count">144 / 180 · C2C 81 / 92 · C2R 63 / 88</span>
   </div>
   <div class="result-card">
-    <span class="result-method">PPO <span>第 6 步</span></span>
-    <strong class="result-rate">73.88%</strong>
-    <span class="result-count">133 / 180 回合成功</span>
+    <span class="result-method">PPO <span>第 6 波在线 rollout</span></span>
+    <strong class="result-rate">73.89%</strong>
+    <span class="result-count">133 / 180 · C2C 71 / 90 · C2R 62 / 90</span>
   </div>
 </div>
 
-每步先采集当前策略的回合，再用这波数据更新策略。成功率截取到小数点后两位。
+上方的成绩是对应训练波次的 `env/success_once`。独立固定评估中，整波 GRPO 在 step 10 为 **10/20**、step 20 为 **11/20**，PPO 在 step 10 为 **13/20**。第 12 波与第 6 波先采集，再用当波数据更新。
 
 ### GPU 与策略更新时间
 
@@ -171,17 +198,12 @@ Critic 输入共 **5,648 维**。当前视图和目标的 48 通道 VAE latent �
 
 时间只累计策略更新阶段的墙钟时间，GPU·h 按累计时间乘以训练卡数计算。PPO 同一步中联合反传的价值损失也计入更新用时。
 
-### 当时的训练做法
+### 遇到的问题与当前改动
 
-两次实验均从 **40k SFT EMA** 起步，用关节位置控制。采样时从去噪过程中随机选一步计算动作概率。两组都更新共享 Generator 与动作投影，视频 flow matching 权重为 0。
-
-| 项目 | GRPO | PPO |
-| --- | --- | --- |
-| 每波数据 | 45 个挂杯场景，每个场景以 4 个策略随机种子执行，共 180 回合 | 180 个挂杯场景，每个场景每波执行一次，共 180 回合 |
-| 奖励与优势 | 每条回合以成功 1、失败 0 计分，在同场景的 4 条回合内标准化。组内全成功或全失败时优势为 0，无 Critic | 任务成功时最后一个动作块得 +1，其他动作块为 0。用预先拟合的 Critic 启动联合训练，按动作块算 GAE，`γ=.99, λ=.95` |
-| 策略更新 | 每个执行动作单独算 ratio 和 clip，使用回合的组优势。每波遍历一遍并更新一次 | 每个执行动作单独算 ratio 和 clip，使用该动作块的 GAE 优势。每波遍历一遍，联合更新 Actor 与 Critic 一次 |
-
-两组的优势与剪切目标分别沿用 [GRPO](https://arxiv.org/abs/2402.03300) 和 [PPO](https://arxiv.org/abs/1707.06347)。
+- **更新后拒绝会中断整波训练。** 另一个全局 minibatch 为 512 的 GRPO 试验在第 12 波降学习率重试后，单块最大条件 KL 仍约为 0.203，高于 0.2 的发布阈值。该步未发布。后续 chunk-level GRPO 关闭了硬拒绝，前四波在线 C2R 从 62/92 到 32/88，波次间场景不同，当时没有训练后的固定评估。
+- **单步评分覆盖不了共享权重带来的所有变化。** 旧 Actor 更新共享 Generator，可以同时改变没有记录概率的确定性去噪步。当前仅训练 `llm2action`，只在去噪索引 2、4 的关节动作执行前缀使用实时投影并评分。其余转移沿用冻结投影，保留视频与动作的联合生成。
+- **更容易对齐每波的更新预算。** 当前沿用 PPO 的块级 GAE，在同一波的所有有效动作块上累积梯度，每波做一次 Actor 更新。用目标内方向性 KL 掩码替代旧的 ratio clip 和更新后拒绝，继续记录条件 KL。视频 FM 和参考 KL 系数均为 0。
+- **改进价值估计从哪里起步。** 同一双步采样方案的零初始化 Critic 在首波拟合后的 explained variance 约为 0.073。当前从冻结的早期 PPO 位置价值先验起步，独立 MLP 学习残差。首波数据和初始固定评估沿用同一 36k 双步协议，先验对后续成功率的影响仍待固定评估。
 
 ### 在线训练指标
 
@@ -224,8 +246,8 @@ Critic 输入共 **5,648 维**。当前视图和目标的 48 通道 VAE latent �
 | ratio 归约 | 先截断逐坐标 log-prob，再对执行前缀的时间和坐标取平均 | 先在 latent 坐标平均 log-prob，再算逐步 ratio | 每步在计划执行前缀的 448 个 qpos 坐标平均 log-prob 差 |
 | 策略约束 | 随去噪位置变化的 PPO clip，Can／Square 从 0.001 到 0.01；公开配方用近似 KL 提前结束内循环 | 等方差高斯的逐坐标平均 KL 掩码，δ=1e−5；reference KL 可选，配方 β=0 | 方向性平均 KL 掩码，δ≈4.4643e−5；β=0 |
 | Actor 学习率与范围 | Can／Square 1e−4，后段去噪网络 | 3e−4，SD3.5 LoRA rank 32、alpha 64 | 1.4e−6，仅两步 qpos 输出投影 |
-| Critic 与折扣 | LR 1e−3，warmup 两轮；环境 γ=.999、λ=.95，去噪 γ=.99 | 图像配方没有 Critic 或 GAE | LR 1.1e−4，零值起步；环境 γ=.99、λ=.95，去噪 γ=.99 |
-| 每波数据与优化 | 50 并行环境；Can／Square 每环境每波 300／400 块，minibatch 7,500／10,000 个内层转移，10 遍 | 48×16 图像，两个不重叠 optimizer minibatches，每波遍历一遍 | 256 环境回合；minibatch 至多 2,048 环境块，两个内层转移同批，每波遍历一遍 |
+| Critic 与折扣 | LR 1e−3，warmup 两轮；环境 γ=.999、λ=.95，去噪 γ=.99 | 图像配方没有 Critic 或 GAE | LR 1.1e−4，冻结位置价值先验加在线残差；环境 γ=.99、λ=.95，去噪 γ=.99 |
+| 每波数据与优化 | 50 并行环境；Can／Square 每环境每波 300／400 块，minibatch 7,500／10,000 个内层转移，10 遍 | 48×16 图像，两个不重叠 optimizer minibatches，每波遍历一遍 | 挂杯 180 回合，整波累积梯度，Actor 每波更新一次 |
 
 表中机器人 DPPO 以公开的 RoboMimic Can／Square 状态配方为准。采样与评分的标准差下限都是 0.1，逐坐标 log-prob 截到 `[-5, 2]`。Critic 拟合 GAE 加旧值。该配方设 `target_kl=1`，近似 KL 超限时结束剩余内循环，已执行的更新保留。论文对视觉输入和真机部署另有配置。 [ICLR 2025 论文](https://proceedings.iclr.cc/paper_files/paper/2025/file/c0749c39aaff9e9e4c91f7118bf21b1e-Paper-Conference.pdf) · [Can 配方](https://github.com/irom-princeton/dppo/blob/main/cfg/robomimic/finetune/can/ft_ppo_diffusion_mlp.yaml) · [Square 配方](https://github.com/irom-princeton/dppo/blob/main/cfg/robomimic/finetune/square/ft_ppo_diffusion_mlp.yaml) · [公开 loss](https://github.com/irom-princeton/dppo/blob/main/model/diffusion/diffusion_ppo.py#L79-L161) · [采集与学习](https://github.com/irom-princeton/dppo/blob/main/agent/finetune/train_ppo_diffusion_agent.py#L237-L362)
 

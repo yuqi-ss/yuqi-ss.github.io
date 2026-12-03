@@ -1,8 +1,8 @@
-# GoalWAM — RL Design
+# GoalWAM-RL
 
-Maintained design note for GoalWAM online RL. The current revision covers the
-RoboTwin Flow-DPPO run, its sampler and Critic, validation, and comparison with
-the earlier GoalWAM PPO and the two reference implementations.
+Maintained design note for GoalWAM online RL. It records the RoboTwin Hanging
+Mug baselines, earlier GRPO and PPO results, and the current two-step exploration
+and policy update design.
 
 Target public site: **https://yuqi-ss.github.io/**
 
