@@ -158,12 +158,12 @@ C2C 为干净场景，C2R 为随机化场景。
   </div>
   <div class="result-card">
     <span class="result-method">GRPO <span>4.83 GPU hours · 12 steps</span></span>
-    <strong class="result-rate">80.00%</strong>
+    <strong class="result-rate">80% <span class="result-gain">（+32 个百分点）</span></strong>
     <span class="result-count">144 / 180 · C2C 81 / 92 · C2R 63 / 88</span>
   </div>
   <div class="result-card">
     <span class="result-method">PPO <span>7.91 GPU hours · 6 steps</span></span>
-    <strong class="result-rate">73.89%</strong>
+    <strong class="result-rate">74% <span class="result-gain">（+26 个百分点）</span></strong>
     <span class="result-count">133 / 180 · C2C 71 / 90 · C2R 62 / 90</span>
   </div>
 </div>

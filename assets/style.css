@@ -347,6 +347,12 @@ h1>span {
   font-variant-numeric:tabular-nums;
   letter-spacing:-1.5px;
 }
+.result-gain {
+  color:var(--green);
+  font:500 13px/1.4 var(--sans);
+  letter-spacing:0;
+  white-space:nowrap;
+}
 .document p {
   margin:0 0 21px;
 }
