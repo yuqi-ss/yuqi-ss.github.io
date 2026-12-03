@@ -155,6 +155,7 @@ C2C 为干净场景，C2R 为随机化场景。
   <div class="result-card">
     <span class="result-method">初始成功率 <span>初始 SFT</span></span>
     <strong class="result-rate">48%</strong>
+    <span class="result-count" title="GRPO and PPO first rollouts combined">174 / 360 · C2C 66 / 178 · C2R 108 / 182</span>
   </div>
   <div class="result-card">
     <span class="result-method">GRPO <span>4.83 GPU hours · 12 steps</span></span>
