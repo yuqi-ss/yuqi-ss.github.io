@@ -347,16 +347,6 @@ h1>span {
   font-variant-numeric:tabular-nums;
   letter-spacing:-1.5px;
 }
-.result-baselines {
-  display:grid;
-  grid-template-columns:repeat(2,minmax(0,1fr));
-  gap:12px;
-}
-.result-baselines .result-rate {
-  display:block;
-  font-size:clamp(24px,3vw,32px);
-  letter-spacing:-0.7px;
-}
 .document p {
   margin:0 0 21px;
 }

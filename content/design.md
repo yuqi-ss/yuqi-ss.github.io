@@ -148,23 +148,22 @@ RoboTwin 多任务配方还使用 Pass@2 难度分层。下表记录该配方的
 
 <h3 id="hanging-mug-results">历史在线表现</h3>
 
-挂杯的成功率统一使用 `env/success_once`，即当波成功回合数除以当波回合总数。两组都用同一个单任务场景池，从 **40k SFT EMA** 起步。初始值取第一次参数更新前的首波 rollout。C2C 为干净场景，C2R 为随机化场景。
+在 **HANGING_MUG** 任务中，左臂先抓起杯子、调整朝向，再放到桌面中间。右臂重新抓起杯子，把杯把对准挂架挂上去，然后松开夹爪。
+
+C2C 为干净场景，C2R 为随机化场景。
 
 <div class="result-grid">
   <div class="result-card">
-    <span class="result-method">初始成功率 <span>第 1 波</span></span>
-    <div class="result-baselines">
-      <div><strong class="result-rate">48.89%</strong><span class="result-count">GRPO · 88 / 180</span></div>
-      <div><strong class="result-rate">47.78%</strong><span class="result-count">PPO · 86 / 180</span></div>
-    </div>
+    <span class="result-method">初始成功率 <span>初始 SFT</span></span>
+    <strong class="result-rate">48%</strong>
   </div>
   <div class="result-card">
-    <span class="result-method">GRPO <span>第 12 波在线 rollout</span></span>
+    <span class="result-method">GRPO <span>4.83 GPU hours · 12 steps</span></span>
     <strong class="result-rate">80.00%</strong>
     <span class="result-count">144 / 180 · C2C 81 / 92 · C2R 63 / 88</span>
   </div>
   <div class="result-card">
-    <span class="result-method">PPO <span>第 6 波在线 rollout</span></span>
+    <span class="result-method">PPO <span>7.91 GPU hours · 6 steps</span></span>
     <strong class="result-rate">73.89%</strong>
     <span class="result-count">133 / 180 · C2C 71 / 90 · C2R 62 / 90</span>
   </div>
@@ -189,15 +188,6 @@ RoboTwin 多任务配方还使用 Pass@2 难度分层。下表记录该配方的
 | 每波 Actor 优化 | 整波累积后 1 次 Adam，学习率 `2.8e−6` | 整波累积后 1 次 Adam，学习率 `2.8e−6` | 整波累积后 1 次 Adam，学习率 `1.4e−6` |
 
 旧方案的 surrogate 取 `r × A` 和 `clip(r, 0.8, 1.2) × A` 中较小的一项。这里的 clip 和优化器的梯度范数裁剪是两项独立设置。 [GRPO](https://arxiv.org/abs/2402.03300) · [PPO](https://arxiv.org/abs/1707.06347) · [Flow-DPPO](https://arxiv.org/html/2606.11025v2#S3.SS3)
-
-### GPU 与策略更新时间
-
-| 实验 | 训练 GPU | 采到该波前的累计更新时间 | 更新到该步的累计时间 | 更新到该步的 GPU·h |
-| --- | ---: | ---: | ---: | ---: |
-| GRPO 第 12 步 | 8 张 | 33 分 37 秒 | **36 分 15 秒** | **4.83** |
-| PPO 第 6 步 | 8 张 | 49 分 35 秒 | **59 分 18 秒** | **7.91** |
-
-时间只累计策略更新阶段的墙钟时间，GPU·h 按累计时间乘以训练卡数计算。PPO 同一步中联合反传的价值损失也计入更新用时。
 
 ### 遇到的问题与当前改动
 
