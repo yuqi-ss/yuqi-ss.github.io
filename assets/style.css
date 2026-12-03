@@ -346,12 +346,12 @@ h1>span {
   font:normal clamp(28px,3.8vw,38px)/1.12 Georgia,"Times New Roman",serif;
   font-variant-numeric:tabular-nums;
   letter-spacing:-1.5px;
+  white-space:nowrap;
 }
 .result-gain {
   color:var(--green);
   font:500 11px/1.4 var(--sans);
   letter-spacing:0;
-  white-space:nowrap;
 }
 .document p {
   margin:0 0 21px;
