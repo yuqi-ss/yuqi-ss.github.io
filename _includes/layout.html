@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <meta name="description" content="GoalWAM-RL 在 RoboTwin 上的在线强化学习。用 env/success_once 记录挂杯初始成功率与历史 GRPO 和 PPO 成绩，并对照当前双步去噪方案。"/>
+  <meta name="description" content="GoalWAM-RL 在 RoboTwin 上的在线强化学习。记录 PPO 默认配置、多任务实验核验、挂杯历史成绩和双步去噪研究方案。"/>
   <meta name="theme-color" content="#f6f5f0"/>
   <meta property="og:title" content="GoalWAM-RL"/>
-  <meta property="og:description" content="查看挂杯实验的初始成功率、历史训练表现与当前策略的设计取舍。"/>
+  <meta property="og:description" content="查看 RoboTwin PPO 配置、挂杯历史结果和双步去噪研究方案。"/>
   <meta property="og:type" content="article"/>
   <link rel="canonical" href="https://yuqi-ss.github.io/"/>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml"/>
@@ -24,8 +24,8 @@
         <p class="eyebrow">WORLD–ACTION MODEL · ROBOTWIN</p>
         <h1 id="page-title">GoalWAM-RL</h1>
         <p class="hero-description">面向世界动作模型的在线强化学习。</p>
-        <p class="hero-detail">记录 RoboTwin 挂杯任务的历史 GRPO 与 PPO 结果，以及拟验证的双步去噪策略。</p>
-        <div class="hero-meta"><span>{{DATE}}</span><a href="#hanging-mug-results">看挂杯实验结果</a><a href="#sampling">看采样与 KL</a><a href="#references">看三套实现对照</a></div>
+        <p class="hero-detail">记录 RoboTwin PPO 配置、挂杯任务的历史 GRPO 与 PPO 结果，以及双步去噪研究方案。</p>
+        <div class="hero-meta"><span>{{DATE}}</span><a href="#ppo-dec-2026">看 PPO 配置与验证</a><a href="#hanging-mug-results">看挂杯实验结果</a><a href="#sampling">看采样与 KL</a><a href="#references">看三套实现对照</a></div>
       </section>
       <article class="document">{{CONTENT}}</article>
       <footer class="footer"><div><strong>GoalWAM-RL</strong></div><div><a href="design.md">正文源文件</a><a href="https://github.com/yuqi-ss/yuqi-ss.github.io/commits/main/">更新记录 ↗</a><span class="build-hash">DOC SHA {{HASH}}</span></div></footer>

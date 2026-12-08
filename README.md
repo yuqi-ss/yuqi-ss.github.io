@@ -1,8 +1,8 @@
 # GoalWAM-RL
 
-Maintained design note for GoalWAM online RL. It records the RoboTwin Hanging
-Mug baselines, earlier GRPO and PPO results, and the current two-step exploration
-and policy update design.
+Maintained design note for GoalWAM online RL. It records the RoboTwin PPO defaults
+and verification, earlier Hanging Mug GRPO and PPO results, and a separate
+two-step exploration design.
 
 Target public site: **https://yuqi-ss.github.io/**
 
