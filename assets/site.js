@@ -1,31 +1,29 @@
 "use strict";
 
 // These pure functions are also exercised by Node before publication.
-const ACTION_COORDINATES = 32 * 14;
-const KL_THRESHOLD = 0.02 / ACTION_COORDINATES;
+const SDE_CANDIDATES = [1, 2, 3, 4];
 
-function flowDppoExample(advantage, meanShift, sampleNoise) {
-  if (![advantage, meanShift, sampleNoise].every(Number.isFinite)) throw new RangeError("Invalid Flow-DPPO example inputs");
-  const meanKl = meanShift ** 2 / 2;
-  const logRatio = sampleNoise * meanShift - meanKl;
-  const ratio = Math.exp(logRatio);
-  const pushFurther = (logRatio > 0 && advantage > 0) || (logRatio < 0 && advantage < 0);
-  const masked = meanKl >= KL_THRESHOLD && pushFurther;
-  return {meanKl, ratio, masked, contributes: advantage !== 0 && !masked};
+function ppoClipExample(advantage, ratio) {
+  if (![advantage, ratio].every(Number.isFinite) || ratio < 0) throw new RangeError("Invalid PPO example inputs");
+  const clippedRatio = Math.min(1.2, Math.max(0.8, ratio));
+  const rawTerm = ratio * advantage;
+  const clippedTerm = clippedRatio * advantage;
+  const objective = Math.min(rawTerm, clippedTerm);
+  return {clippedRatio, rawTerm, clippedTerm, objective};
 }
 
-function stochasticLabel(index) {
-  if (!Number.isInteger(index) || index < 0 || index > 9) throw new RangeError("Denoising index must be in 0–9");
-  return index === 2 || index === 4 ? "SDE" : "ODE";
+function stochasticLabel(index, selected = 2) {
+  if (!Number.isInteger(index) || index < 0 || index > 9) throw new RangeError("Denoising index must be in 0-9");
+  if (!SDE_CANDIDATES.includes(selected)) throw new RangeError("SDE stage must be in 1-4");
+  return index === selected ? "SDE" : "ODE";
 }
 
-function samplerDescription(index) {
-  if (stochasticLabel(index) !== "SDE") throw new RangeError("Select one of the two SDE stages");
-  if (index === 2) return "索引 2 是较早的随机步，使用 0.99 × 该动作块的 GAE 优势。它有独立的高斯均值、ratio 和 KL。";
-  return "索引 4 是较晚的随机步，使用该动作块的完整 GAE 优势。它同样单独计算高斯均值、ratio 和 KL。";
+function samplerDescription(selected) {
+  if (!SDE_CANDIDATES.includes(selected)) throw new RangeError("SDE stage must be in 1-4");
+  return `本示例选中索引 ${selected}。只在这一步对前 32 个动作的 14 个关节坐标加噪并记录条件概率。`;
 }
 
-if (typeof module !== "undefined") module.exports = {flowDppoExample, stochasticLabel, samplerDescription};
+if (typeof module !== "undefined") module.exports = {ppoClipExample, stochasticLabel, samplerDescription};
 
 if (typeof document !== "undefined") {
   const on = (selector, event, fn) => document.querySelectorAll(selector).forEach(el => el.addEventListener(event, fn));
@@ -36,38 +34,42 @@ if (typeof document !== "undefined") {
   });
   on("[data-step]:not(:disabled)", "click", event => {
     const selected = Number(event.currentTarget.dataset.step);
-    document.querySelectorAll("[data-step]:not(:disabled)").forEach(button => {
-      const active = Number(button.dataset.step) === selected;
+    document.querySelectorAll("[data-step]").forEach(button => {
+      const index = Number(button.dataset.step);
+      const active = index === selected;
       button.classList.toggle("selected", active);
-      button.setAttribute("aria-pressed", String(active));
+      if (!button.disabled) button.setAttribute("aria-pressed", String(active));
+      button.querySelector("small").textContent = stochasticLabel(index, selected);
     });
     document.querySelector("#sampler-output").textContent = samplerDescription(selected);
   });
 
-  function updateMaskExample() {
+  function updateClipExample() {
     const advantage = Number(document.querySelector('input[name="advantage"]:checked').value);
-    const meanShift = Number(document.querySelector("#mean-shift").value);
-    const sampleNoise = Number(document.querySelector("#sample-noise").value);
-    const {meanKl, ratio, masked, contributes} = flowDppoExample(advantage, meanShift, sampleNoise);
-    const signed = (value, digits) => `${value > 0 ? "+" : ""}${value.toFixed(digits)}`.replace("-", "−");
-    const scientific = value => value === 0 ? "0" : value.toExponential(3).replace("-", "−");
-    document.querySelector("#mean-shift-label").textContent = signed(meanShift, 3);
-    document.querySelector("#sample-noise-label").textContent = signed(sampleNoise, 1);
-    document.querySelector("#mask-result").textContent = masked ? "屏蔽梯度" : contributes ? "保留梯度" : "零优势";
-    document.querySelector("#mask-ratio").textContent = `ratio ${ratio.toFixed(4)}`;
-    document.querySelector("#mask-kl").textContent = `坐标平均 KL ${scientific(meanKl)} · 阈值 ${scientific(KL_THRESHOLD)}`;
-    document.querySelector("#mask-joint").textContent = `同一转移的联合 KL ${(meanKl * ACTION_COORDINATES).toFixed(5)}`;
-    let reason = "优势为 0，当前转移的 Actor 损失为 0。";
-    if (masked) {
-      reason = advantage > 0 ? "KL 达到阈值，正优势样本的概率已升高。" : "KL 达到阈值，负优势样本的概率已降低。";
-    } else if (contributes) {
-      reason = meanKl < KL_THRESHOLD ? "KL 低于阈值，保留该转移的贡献。" : "KL 达到阈值，优势方向仍允许这条更新。";
+    const ratio = Number(document.querySelector("#ppo-ratio").value);
+    const {clippedRatio, rawTerm, clippedTerm, objective} = ppoClipExample(advantage, ratio);
+    const format = value => value.toFixed(2).replace("-", "−");
+    let label = "两项相同";
+    let reason = "PPO 取两项中较小的值。";
+    if (advantage === 0) {
+      label = "零优势";
+      reason = "优势为零，此动作的策略损失为零。";
+    } else if (clippedTerm < rawTerm) {
+      label = "采用裁剪项";
+      reason = advantage > 0 ? "正优势下，目标在 r 超过 1.2 时封顶。" : "负优势下，目标在 r 低于 0.8 时保持为 -0.8 × |A|。";
+    } else if (rawTerm < clippedTerm) {
+      label = "采用原始项";
     }
-    document.querySelector("#mask-reason").textContent = reason;
+    document.querySelector("#ppo-ratio-label").textContent = format(ratio);
+    document.querySelector("#clip-result").textContent = label;
+    document.querySelector("#clip-ratio").textContent = `原始 r ${format(ratio)} · 裁剪后 ${format(clippedRatio)}`;
+    document.querySelector("#clip-terms").textContent = `原始项 ${format(rawTerm)} · 裁剪项 ${format(clippedTerm)}`;
+    document.querySelector("#clip-objective").textContent = `PPO 目标 ${format(objective)} · 损失 ${format(-objective)}`;
+    document.querySelector("#clip-reason").textContent = reason;
   }
-  if (document.querySelector("#mask-result")) {
-    on('input[name="advantage"], #mean-shift, #sample-noise', "input", updateMaskExample);
-    updateMaskExample();
+  if (document.querySelector("#clip-result")) {
+    on('input[name="advantage"], #ppo-ratio', "input", updateClipExample);
+    updateClipExample();
   }
   on("#print-page", "click", () => window.print());
 

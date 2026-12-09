@@ -9,8 +9,8 @@
     </div>
   </div>
   <div class="diagram-scroll" tabindex="0" role="region" aria-label="可横向滚动的训练链路图"><svg viewBox="0 0 1040 735" role="img" aria-labelledby="diagram-title diagram-desc">
-    <title id="diagram-title">GoalWAM-RL 采样、执行与独立价值训练</title>
-    <desc id="diagram-desc">冻结的 Generator 根据任务指令、当前和目标图像以及实测状态联合生成视频与关节动作。动作去噪索引二和四使用高斯 SDE，在三十二乘十四的关节坐标上学习并评分。其余动作转移和视频使用冻结路径。环境给成功回合的最后一块加一。Critic 从干净观测估计回报并独立训练，冻结的旧价值参与 GAE。Actor 用同一块优势优化两次随机转移，方向 KL 掩码可屏蔽单个转移的梯度。</desc>
+    <title id="diagram-title">GoalWAM-RL 单步 SDE 采样与 PPO 更新</title>
+    <desc id="diagram-desc">Generator 根据任务指令、当前和目标图像以及实测状态联合生成视频与关节动作。每个动作块在去噪索引 1 到 4 中随机选一步，在前 32 个动作的 14 个关节坐标上使用 SDE。其余位置走 Euler ODE。原生解码生成 48 步动作，环境最多执行前 32 步，成功回合的末块得到奖励 1。Critic 使用所选步的隐藏特征、实测状态、有效掩码、SDE 时间和动作块索引。Critic 从零值开始，前两波单独更新，第三波起与 Actor 联合更新。Actor 用每个动作的 PPO 裁剪目标更新共享 Generator、时间分支和动作桥。Reasoner、Wan VAE 和视频输出投影保持冻结。</desc>
     <defs>
       <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="context-stroke"/></marker>
       <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".75" fill="#d9dedb"/></pattern>
@@ -31,24 +31,25 @@
       <text x="36" y="457" class="edge-note">执行后重新测量</text>
       <g class="node frozen"><rect x="32" y="70" width="268" height="82" rx="7"/><text x="50" y="100" class="node-title">任务指令 → Reasoner</text><text x="50" y="125" class="node-sub">冻结的语言条件</text></g>
       <g class="node frozen"><rect x="32" y="182" width="268" height="92" rx="7"/><text x="50" y="213" class="node-title">当前 / 目标 RGB</text><text x="50" y="241" class="node-sub">冻结的 Wan VAE 提供图像条件</text></g>
-      <g class="node frozen"><rect x="32" y="303" width="268" height="82" rx="7"/><text x="50" y="333" class="node-title">49 维实测状态</text><text x="50" y="360" class="node-sub">冻结的 action2llm 传入状态</text></g>
-      <g class="node generator"><rect x="372" y="174" width="288" height="104" rx="7"/><text x="393" y="208" class="node-title">冻结的 Generator</text><text x="393" y="236" class="node-sub">十步联合生成动作和视频</text><text x="393" y="259" class="node-sub">每一步共享干净的条件表示</text></g>
-      <g class="node frozen"><rect x="354" y="320" width="154" height="104" rx="7"/><text x="369" y="351" class="node-title">llm2vae</text><text x="369" y="379" class="node-sub">冻结 · 视频全程 ODE</text><text x="369" y="403" class="node-sub">保留未来视频 token</text></g>
-      <g class="node ppo"><rect x="526" y="320" width="154" height="104" rx="7"/><text x="540" y="351" class="node-title">llm2action</text><text x="540" y="379" class="node-sub">索引 2 / 4 使用 SDE</text><text x="540" y="403" class="node-sub">其余步骤使用冻结头</text></g>
-      <g class="node"><rect x="372" y="465" width="288" height="82" rx="7"/><text x="393" y="495" class="node-title">执行关节动作前缀</text><text x="393" y="522" class="node-sub">生成 48 步，每次最多执行前 32 步</text></g>
-      <g class="node"><rect x="372" y="576" width="288" height="86" rx="7"/><text x="393" y="606" class="node-title">记录动作块与实际回合结果</text><text x="393" y="633" class="node-sub">两次 SDE 采样 · 干净 Critic 输入</text></g>
+      <g class="node"><rect x="32" y="303" width="268" height="82" rx="7"/><text x="50" y="333" class="node-title">49 维实测状态</text><text x="50" y="360" class="node-sub">经 action2llm 进入模型</text></g>
+      <g class="node generator"><rect x="372" y="174" width="288" height="104" rx="7"/><text x="393" y="208" class="node-title">共享 Generator 与时间分支</text><text x="393" y="236" class="node-sub">十步联合生成动作和视频</text><text x="393" y="259" class="node-sub">从索引 1–4 随机选一步 SDE</text></g>
+      <g class="node frozen"><rect x="354" y="320" width="154" height="104" rx="7"/><text x="369" y="351" class="node-title">llm2vae</text><text x="369" y="379" class="node-sub">视频投影冻结</text><text x="369" y="403" class="node-sub">视频全程 Euler ODE</text></g>
+      <g class="node ppo"><rect x="526" y="320" width="154" height="104" rx="7"/><text x="540" y="351" class="node-title">llm2action</text><text x="540" y="379" class="node-sub">动作前缀 32 × 14</text><text x="540" y="403" class="node-sub">一步 SDE、九步 ODE</text></g>
+      <g class="node"><rect x="372" y="465" width="288" height="82" rx="7"/><text x="393" y="495" class="node-title">原生解码并执行动作前缀</text><text x="393" y="522" class="node-sub">生成 48 步，每次最多执行前 32 步</text></g>
+      <g class="node"><rect x="372" y="576" width="288" height="86" rx="7"/><text x="393" y="606" class="node-title">封存动作块与回合结果</text><text x="393" y="633" class="node-sub">一次 SDE 转移与实际执行步数</text></g>
     </g>
     <g class="diagram-layer" data-path="actor">
       <path class="edge ppo" d="M660 606 H718 V164 H748"/>
       <path class="edge ppo feedback" d="M748 107 H697 V353 H680"/>
-      <g class="node ppo"><rect x="748" y="70" width="260" height="150" rx="7"/><text x="769" y="103" class="node-title">Actor</text><text x="769" y="130" class="node-sub">每个随机步一个坐标平均 ratio</text><text x="769" y="155" class="node-sub">解析 KL + 优势方向掩码</text><text x="769" y="180" class="node-sub">仅更新这两步的关节输出</text></g>
+      <path class="edge ppo feedback" d="M697 215 H660"/>
+      <g class="node ppo"><rect x="748" y="70" width="260" height="150" rx="7"/><text x="769" y="103" class="node-title">Actor · 逐动作 PPO</text><text x="769" y="130" class="node-sub">14 个坐标的 log-prob 求和</text><text x="769" y="155" class="node-sub">ratio 裁剪区间 [0.8, 1.2]</text><text x="769" y="180" class="node-sub">更新 Generator、时间和动作桥</text></g>
     </g>
     <g class="diagram-layer" data-path="critic">
       <path class="edge critic" d="M660 636 H731 V594 H748"/>
       <path class="edge critic" d="M878 519 V456"/>
       <path class="edge critic" d="M878 295 V220"/>
       <text x="891" y="263" class="edge-note">GAE → 动作块优势</text>
-      <g class="node critic"><rect x="748" y="295" width="260" height="161" rx="7"/><text x="769" y="328" class="node-title">独立 Critic</text><text x="769" y="357" class="node-sub">当前和目标图像、任务文本</text><text x="769" y="382" class="node-sub">实测关节值与动作预算</text><text x="769" y="407" class="node-sub">用折扣回报拟合 V(s)</text><text x="769" y="432" class="node-sub">用更新前的 V(s) 计算 GAE</text></g>
+      <g class="node critic"><rect x="748" y="295" width="260" height="161" rx="7"/><text x="769" y="328" class="node-title">Critic · 每块一个值</text><text x="769" y="357" class="node-sub">SDE 步隐藏特征与实测状态</text><text x="769" y="382" class="node-sub">有效掩码、SDE 时间、块索引</text><text x="769" y="407" class="node-sub">零值起步 · 前两波仅更新 Critic</text><text x="769" y="432" class="node-sub">第三波起与 Actor 联合更新</text></g>
       <g class="node critic"><rect x="748" y="519" width="260" height="111" rx="7"/><text x="769" y="550" class="node-title">任务终点奖励</text><text x="769" y="577" class="node-sub">成功回合的最后一块得 +1</text><text x="769" y="603" class="node-sub">其余动作块得 0</text></g>
     </g>
     <line x1="33" y1="686" x2="1008" y2="686" stroke="#d4d9d3"/>
@@ -57,5 +58,5 @@
     <circle cx="426" cy="710" r="5" fill="#4d7c5f"/><text x="440" y="715" class="legend-text">回报与 Critic 估值</text>
     <text x="716" y="715" class="legend-text">虚线表示参数或环境反馈</text>
   </svg></div>
-  <figcaption id="architecture-caption">一次环境交互对应一个动作块和两条带概率的去噪转移。Critic 的旧估值帮助分配终点奖励，Actor 只在带概率的步骤学习。</figcaption>
+  <figcaption id="architecture-caption">每个动作块封存一次带条件概率的 SDE 转移。用该波更新前的 Critic 值计算块级 GAE，再用于所选步上每个动作的 PPO 目标。</figcaption>
 </figure>

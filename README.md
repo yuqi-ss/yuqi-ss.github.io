@@ -1,8 +1,8 @@
 # GoalWAM-RL
 
-Maintained design note for GoalWAM online RL. It records the RoboTwin PPO defaults
-and verification, earlier Hanging Mug GRPO and PPO results, and a separate
-two-step exploration design.
+Maintained design note for GoalWAM online RL. It documents the 36k multi-task
+RoboTwin PPO run with one sampled SDE step per chunk, action-level clipping,
+an online Critic, and earlier Hanging Mug GRPO and PPO results.
 
 Target public site: **https://yuqi-ss.github.io/**
 
@@ -26,7 +26,7 @@ python -m http.server 8000 --directory _site
 
 Open http://localhost:8000 for local preview. The deployed site is fully static;
 it has no runtime dependencies, external script CDNs, analytics or credential requirements.
-The architecture filter, sampler explorer and KL mask calculator run locally in the browser.
+The architecture filter, sampler explorer and PPO clipping example run locally in the browser.
 The full note remains readable without JavaScript.
 
 ## Publish with GitHub Pages

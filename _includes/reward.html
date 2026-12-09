@@ -1,5 +1,5 @@
-<div class="reward-demo" aria-labelledby="mask-title">
-  <div class="figure-bar"><span class="figure-label" id="mask-title">FIG. 03 / 方向 KL 掩码</span><span class="small-label">高斯转移示例</span></div>
+<div class="reward-demo" aria-labelledby="clip-title">
+  <div class="figure-bar"><span class="figure-label" id="clip-title">FIG. 03 / 逐动作 PPO 裁剪</span><span class="small-label">裁剪区间 [0.8, 1.2]</span></div>
   <div class="reward-layout">
     <div class="reward-controls">
       <fieldset>
@@ -8,19 +8,17 @@
         <label><input type="radio" name="advantage" value="-1"/> −1</label>
         <label><input type="radio" name="advantage" value="0"/> 0</label>
       </fieldset>
-      <label class="slider-label" for="mean-shift">新均值偏移 d（以标准差计）<output id="mean-shift-label" for="mean-shift">+0.015</output></label>
-      <input id="mean-shift" type="range" min="-0.025" max="0.025" step="0.001" value="0.015"/>
-      <label class="slider-label" for="sample-noise">旧策略样本位置 z（以标准差计）<output id="sample-noise-label" for="sample-noise">+1.0</output></label>
-      <input id="sample-noise" type="range" min="-2" max="2" step="0.1" value="1.0"/>
-      <p class="demo-note">示例的 448 个坐标共用同样的 d 和 z，都以旧均值为原点。只切换优势正负即可看到掩码的方向性。</p>
+      <label class="slider-label" for="ppo-ratio">动作概率比 r<output id="ppo-ratio-label" for="ppo-ratio">1.30</output></label>
+      <input id="ppo-ratio" type="range" min="0.4" max="1.6" step="0.01" value="1.30"/>
+      <p class="demo-note">同一动作的 14 个关节坐标先对 log-prob 差求和，再取指数得到 r。该动作使用所属动作块的 GAE 优势。</p>
     </div>
     <div class="reward-result" aria-live="polite" aria-atomic="true">
-      <span class="small-label">当前转移的 Actor 梯度</span>
-      <output id="mask-result" for="mean-shift sample-noise">屏蔽梯度</output>
-      <p id="mask-ratio">ratio 1.0150</p>
-      <p id="mask-kl">坐标平均 KL 1.125e−4 · 阈值 4.464e−5</p>
-      <p id="mask-joint">同一转移的联合 KL 0.05040</p>
-      <p id="mask-reason">KL 达到阈值，正优势样本的概率已升高。</p>
+      <span class="small-label">单个动作的策略目标</span>
+      <output id="clip-result" for="ppo-ratio">采用裁剪项</output>
+      <p id="clip-ratio">原始 r 1.30 · 裁剪后 1.20</p>
+      <p id="clip-terms">原始项 1.30 · 裁剪项 1.20</p>
+      <p id="clip-objective">PPO 目标 1.20 · 损失 −1.20</p>
+      <p id="clip-reason">正优势下，目标在 r 超过 1.2 时封顶。</p>
     </div>
   </div>
 </div>

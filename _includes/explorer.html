@@ -1,17 +1,17 @@
 <div class="explorer" aria-labelledby="sampler-title">
-  <div class="figure-bar"><span class="figure-label" id="sampler-title">FIG. 02 / 两个固定的动作 SDE 步</span><span class="small-label">选择索引 2 或 4 查看详情</span></div>
-  <div class="step-strip" role="group" aria-label="十步去噪从索引 0 起，动作在索引 2 和 4 使用 SDE">
+  <div class="figure-bar"><span class="figure-label" id="sampler-title">FIG. 02 / 十步去噪中的一次 SDE</span><span class="small-label">点选索引 1–4 查看一种采样结果</span></div>
+  <div class="step-strip" role="group" aria-label="十步去噪从索引 0 起，选择一次 SDE 的示例位置">
     <button type="button" data-step="0" disabled><span>0</span><small>ODE</small></button>
-    <button type="button" data-step="1" disabled><span>1</span><small>ODE</small></button>
+    <button type="button" data-step="1" aria-pressed="false" aria-controls="sampler-output"><span>1</span><small>ODE</small></button>
     <button type="button" data-step="2" aria-pressed="true" class="selected" aria-controls="sampler-output"><span>2</span><small>SDE</small></button>
-    <button type="button" data-step="3" disabled><span>3</span><small>ODE</small></button>
-    <button type="button" data-step="4" aria-pressed="false" aria-controls="sampler-output"><span>4</span><small>SDE</small></button>
+    <button type="button" data-step="3" aria-pressed="false" aria-controls="sampler-output"><span>3</span><small>ODE</small></button>
+    <button type="button" data-step="4" aria-pressed="false" aria-controls="sampler-output"><span>4</span><small>ODE</small></button>
     <button type="button" data-step="5" disabled><span>5</span><small>ODE</small></button>
     <button type="button" data-step="6" disabled><span>6</span><small>ODE</small></button>
     <button type="button" data-step="7" disabled><span>7</span><small>ODE</small></button>
     <button type="button" data-step="8" disabled><span>8</span><small>ODE</small></button>
     <button type="button" data-step="9" disabled><span>9</span><small>ODE</small></button>
   </div>
-  <p class="demo-note">每次采样都经过这两个固定的随机步。其余 8 个动作步和全部视频步使用 ODE。策略只在前 32 步的 14 个关节坐标上采样和计算概率。</p>
-  <p class="demo-note" id="sampler-output" aria-live="polite">索引 2 是较早的随机步，使用 0.99 × 该动作块的 GAE 优势。它有独立的高斯均值、ratio 和 KL。</p>
+  <p class="demo-note">每个动作块从索引 1–4 随机选一个 SDE 步，噪声系数为 0.5。其余九步和视频路径使用 Euler ODE，动作沿用原生解码。</p>
+  <p class="demo-note" id="sampler-output" aria-live="polite">本示例选中索引 2。只在这一步对前 32 个动作的 14 个关节坐标加噪并记录条件概率。</p>
 </div>
