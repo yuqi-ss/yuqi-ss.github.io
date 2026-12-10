@@ -135,18 +135,18 @@ C2C 为干净场景，C2R 为随机化场景。
     <span class="result-count" title="Average counts across the first GRPO and PPO rollouts">87 / 180 · C2C 33 / 89 · C2R 54 / 91</span>
   </div>
   <div class="result-card">
-    <span class="result-method">GRPO <span>4.83 GPU hours · 12 steps</span></span>
+    <span class="result-method">GRPO <span>4.83 GPU hours · 10.79 rollout hours</span></span>
     <strong class="result-rate">80% <span class="result-gain">(+32 pp)</span></strong>
     <span class="result-count">144 / 180 · C2C 81 / 92 · C2R 63 / 88</span>
   </div>
   <div class="result-card">
-    <span class="result-method">PPO <span>7.91 GPU hours · 6 steps</span></span>
+    <span class="result-method">PPO <span>7.91 GPU hours · 5.51 rollout hours</span></span>
     <strong class="result-rate">74% <span class="result-gain">(+26 pp)</span></strong>
     <span class="result-count">133 / 180 · C2C 71 / 90 · C2R 62 / 90</span>
   </div>
 </div>
 
-`env/success_once` 计数为每波达到任务目标的回合占比。卡片中的 GPU hours 为累计策略更新时间乘以训练 GPU 数。
+`env/success_once` 计数为每波达到任务目标的回合占比。GPU hours 为累计策略更新时间乘以训练 GPU 数。Rollout hours 统计到展示成绩的那一波，按 RoboTwin 仿真实际执行的动作数以 30 Hz 折算。
 
 | 项目 | 挂杯 GRPO | 挂杯 PPO |
 | --- | --- | --- |
