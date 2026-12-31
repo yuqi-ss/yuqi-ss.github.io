@@ -92,9 +92,9 @@ def check():
     root = (SITE / "index.html").read_text(encoding="utf-8")
     assert "GoalWAM-RL" not in root and "<h1" not in root, "Root page must stay empty"
     page, source = _check_page(SITE / "goalwam-rl" / "index.html", expect_title=True)
-    _check_page(SITE / "roborm-v2" / "index.html")
+    _check_page(SITE / "roborm_pilot" / "index.html")
     _check_page(SITE / "roborm-match" / "index.html")
-    n_compare = _compare_assets(SITE / "roborm-v2")
+    n_compare = _compare_assets(SITE / "roborm_pilot")
     n_match = _match_assets(SITE / "roborm-match")
     for path in SITE.rglob("*"):
         if not path.is_file() or path.suffix.lower() not in TEXT_SUFFIXES:

@@ -6,7 +6,7 @@ The root page is empty. Each task is a suffix page:
 
 - GoalWAM-RL: https://yuqi-ss.github.io/goalwam-rl/
 - RoboRM original success/failure match: https://yuqi-ss.github.io/roborm-match/
-- RoboRM v2 perturbation compare: https://yuqi-ss.github.io/roborm-v2/
+- RoboRM pilot perturbation compare: https://yuqi-ss.github.io/roborm_pilot/
 
 ## GoalWAM-RL
 
@@ -22,8 +22,8 @@ an online Critic, and earlier Hanging Mug GRPO and PPO results.
 
 ## RoboRM pages
 
-Static copies live in `static/roborm-match/` and `static/roborm-v2/`. The v2 page
-shows initial state, original success, generated success and perturbation.
+Static copies live in `static/roborm-match/` and `static/roborm_pilot/`. The pilot
+page shows initial state, original success, generated success and perturbation.
 
 ## Build and validate
 
