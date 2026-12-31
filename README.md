@@ -23,7 +23,7 @@ an online Critic, and earlier Hanging Mug GRPO and PPO results.
 ## RoboRM pages
 
 Static copies live in `static/roborm-match/` and `static/roborm_pilot/`. The pilot
-page shows initial state, original success, generated success and perturbation.
+page shows initial state, original success, success state and perturbation.
 
 ## Build and validate
 
