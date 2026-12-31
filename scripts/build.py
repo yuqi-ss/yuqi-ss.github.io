@@ -45,12 +45,25 @@ def build():
         page = page.replace("{{" + marker + "}}", value)
     if "{{" in page:
         raise ValueError("Unresolved template marker")
-    OUT.mkdir(exist_ok=True)
-    shutil.copytree(ROOT / "assets", OUT / "assets", dirs_exist_ok=True)
-    (OUT / "index.html").write_text(page, encoding="utf-8")
-    (OUT / "design.md").write_text(original, encoding="utf-8")
+    if OUT.exists():
+        shutil.rmtree(OUT)
+    OUT.mkdir()
+    goalwam = OUT / "goalwam-rl"
+    goalwam.mkdir()
+    shutil.copytree(ROOT / "assets", goalwam / "assets")
+    (goalwam / "index.html").write_text(page, encoding="utf-8")
+    (goalwam / "design.md").write_text(original, encoding="utf-8")
+    (OUT / "index.html").write_text("<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\"><title></title></html>\n", encoding="utf-8")
+    static = ROOT / "static"
+    if static.exists():
+        for child in static.iterdir():
+            dest = OUT / child.name
+            if child.is_dir():
+                shutil.copytree(child, dest)
+            else:
+                shutil.copy2(child, dest)
     (OUT / ".nojekyll").touch()
-    print(f"Built {len(SECTIONS)} chapters → {OUT / 'index.html'}")
+    print(f"Built {len(SECTIONS)} chapters → {goalwam / 'index.html'}")
 
 
 if __name__ == "__main__":

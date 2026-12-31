@@ -1,4 +1,4 @@
-name: Build and deploy GoalWAM design
+name: Build and deploy site
 
 on:
   push:

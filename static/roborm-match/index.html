@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>成功 / 失败 Rollout 同任务对比</title>
+<style>
+  :root { color-scheme: light dark; --bg:#121212; --fg:#ececec; --muted:#a3a3a3; --line:#333; --card:#1b1b1b; --ok:#5cc48a; --bad:#ef7b72; --warn:#e0b050; --accent:#6ea8fe; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f5f5f3; --fg:#1b1b1b; --muted:#666; --line:#d9d9d5; --card:#fff; --ok:#1d7f4a; --bad:#c0392b; --warn:#9a6700; --accent:#1a5fb4; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 ui-sans-serif, system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  header { position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--line); padding:10px 16px; }
+  h1 { font-size:18px; margin:0; font-weight:600; }
+  a { color:var(--accent); }
+  .muted { color:var(--muted); }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px; }
+  select, input, button { font:inherit; color:var(--fg); background:var(--card); border:1px solid var(--line); padding:5px 8px; border-radius:4px; }
+  button { cursor:pointer; }
+  button.on { border-color:var(--accent); color:var(--accent); }
+  main { padding:16px; display:grid; gap:16px; max-width:1800px; margin:0 auto; }
+  .pair { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:12px; }
+  .instr { font-size:15px; font-weight:500; margin:6px 0 10px; }
+  .tag { display:inline-block; font-size:12px; border:1px solid var(--line); border-radius:3px; padding:0 6px; margin-right:4px; color:var(--muted); }
+  .warn { color:var(--warn); } .tag.warn { border-color:var(--warn); }
+  .sides { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .side h3 { margin:0 0 6px; font-size:14px; }
+  .s h3 b { color:var(--ok); } .f h3 b { color:var(--bad); }
+  .imgs { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .imgs.single { grid-template-columns:1fr; }
+  figure { margin:0; }
+  figure img, .empty { width:100%; aspect-ratio:4/3; object-fit:contain; background:#000; display:block; }
+  figure img { cursor:zoom-in; }
+  .empty { display:flex; align-items:center; justify-content:center; color:#999; background:#222; }
+  figcaption { font-size:12px; color:var(--muted); margin-top:2px; }
+  .extra { display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; }
+  .extra figure { width:32%; }
+  .txt { font-size:13px; margin-top:6px; overflow-wrap:anywhere; }
+  details { font-size:12px; margin-top:4px; color:var(--muted); }
+  #zoom { position:fixed; inset:0; background:rgba(0,0,0,.92); z-index:10; display:none; flex-direction:column; align-items:center; justify-content:center; padding:16px; color:#eee; }
+  #zoom.open { display:flex; }
+  #zoom .zrow { display:flex; gap:8px; width:100%; justify-content:center; }
+  #zoom figure { flex:1; max-width:1100px; }
+  #zoom img { width:100%; max-height:82vh; aspect-ratio:auto; object-fit:contain; cursor:default; }
+  #zoom figcaption { color:#ddd; font-size:14px; text-align:center; }
+  #zoom .hint { margin-top:10px; color:#aaa; text-align:center; }
+  @media (max-width:900px) { .sides { grid-template-columns:1fr; } header { position:static; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>成功 / 失败 Rollout 同任务对比 <span class="muted" style="font-size:13px;font-weight:400">500 条成功 × 500 条失败</span></h1>
+  <div class="row" id="levels"></div>
+  <div class="row">
+    <select id="scope" aria-label="匹配范围"><option value="exact">同一场景同一任务</option><option value="sibling">同一场景、不同任务变体（仅参考）</option></select>
+    <select id="status" aria-label="失败状态"><option value="">全部失败状态</option><option value="finished">finished（verifier 判失败）</option><option value="interrupted">中断（fault/timeout/error）</option></select>
+    <select id="mech" aria-label="机制"><option value="">全部机制</option></select>
+    <select id="claim" aria-label="自报结果"><option value="">全部自报结果</option><option value="fs">失败方自称成功</option><option value="sd">成功方自称失败/卡住</option></select>
+    <label><input type="checkbox" id="fresh"> 仅两边终局 cam_head 都未过时</label>
+    <label><input type="checkbox" id="showinit" checked> 显示初始帧</label>
+    <input id="q" type="search" placeholder="搜任务 / 指令 / 编号" size="22">
+    <span id="count" class="muted"></span>
+  </div>
+</header>
+<main id="list"></main>
+<div id="zoom"><div class="zrow" id="zrow"></div><div class="hint" id="zhint"></div></div>
+<script src="pairs.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const MECH = {composable_rigid_articulated:'刚体/关节', cloth_fold_in_half:'布料对折', cloth_unfold_or_relocate:'布料展开或搬移', cable_route_through_guides:'线缆穿导轨'};
+const LV = {all:'全部', strict:'同机器人 + 同种子', robot:'同机器人、不同种子', task:'不同机器人'};
+let level = 'all', rows = [], zi = -1, zmode = 'both';
+const fresh = x => !!x.cam_head && x.cam_head.steps_after === 0;
+for (const [k,v] of Object.entries(MECH)) $('mech').add(new Option(v,k));
+
+function base() {
+  const sc=$('scope').value, st=$('status').value, me=$('mech').value, cl=$('claim').value, q=$('q').value.trim().toLowerCase();
+  return PAIRS.filter(p => {
+    if (p.exact !== (sc==='exact')) return false;
+    if (st==='finished' && p.f.status!=='finished') return false;
+    if (st==='interrupted' && p.f.status==='finished') return false;
+    if (me && p.mech!==me) return false;
+    if (cl==='fs' && p.f.claim!=='success') return false;
+    if (cl==='sd' && p.s.claim==='success') return false;
+    if ($('fresh').checked && !(fresh(p.s)&&fresh(p.f))) return false;
+    if (q && !(p.id+' '+p.s.task+' '+p.f.task+' '+p.s.instruction+' '+p.f.instruction).toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+function cap(x, fr, name) {
+  if (!fr) return name;
+  const t = `${name} · 第 ${fr.cell}/${x.n_cells} 轮`;
+  return fr.steps_after ? `${t} · <span class="warn">过时：之后又运动 ${fr.steps_after} 个仿真步</span>` : t;
+}
+function fig(i, side, key, fr, c) {
+  return fr ? `<figure><img loading="lazy" src="${fr.src}" data-i="${i}" data-side="${side}" data-key="${key}" alt=""><figcaption>${c}</figcaption></figure>`
+            : `<figure><div class="empty">轨迹中没有拍 cam_head</div><figcaption>${c}</figcaption></figure>`;
+}
+function side(p, i, k) {
+  const x = p[k], isS = k==='s';
+  const showInit = $('showinit').checked;
+  const extras = [['cam_left_wrist','左腕'],['cam_right_wrist','右腕'],['display','自定义图']].filter(([c])=>x[c]);
+  const claimOdd = isS ? x.claim!=='success' : x.claim==='success';
+  return `<div class="side ${k}">
+    <h3><b>${isS?'成功':'失败'}</b> · ${x.robot} · seed ${x.seed}${isS?'':' · '+x.status}</h3>
+    ${p.exact?'':`<div class="txt" style="margin:0 0 6px">${esc(x.instruction)}</div>`}
+    <div class="imgs ${showInit?'':'single'}">
+      ${showInit?fig(i,k,'init',{src:x.init},'初始 cam_head'):''}
+      ${fig(i,k,'cam_head',x.cam_head,cap(x,x.cam_head,'最后 cam_head'))}
+    </div>
+    ${extras.length?`<div class="extra">${extras.map(([c,n])=>fig(i,k,c,x[c],cap(x,x[c],'最后'+n))).join('')}</div>`:''}
+    ${x.claim?`<div class="txt"><span class="${claimOdd?'warn':'muted'}">策略自报 ${esc(x.claim)}：</span>${esc(x.summary)}</div>`:''}
+    ${x.rejudge?`<div class="txt"><span class="muted">复判：</span>${esc(x.rejudge)}</div>`:''}
+    ${x.reasons?`<div class="txt muted">verifier：${esc(x.reasons)}</div>`:''}
+    ${x.error?`<div class="txt muted">中断原因：${esc(String(x.error).slice(0,300))}</div>`:''}
+    <details><summary>详情</summary>${esc(x.ep)}${x.preds&&x.preds.length?'<br>判定条件：<br>'+x.preds.map(esc).join('<br>'):''}</details>
+  </div>`;
+}
+function render() {
+  const b = base();
+  $('levels').innerHTML = Object.entries(LV).map(([k,v])=>`<button data-l="${k}" class="${k===level?'on':''}">${v} ${k==='all'?b.length:b.filter(p=>p.level===k).length}</button>`).join('');
+  rows = level==='all'?b:b.filter(p=>p.level===level);
+  $('count').textContent = `${rows.length} 对`;
+  $('list').innerHTML = rows.length ? rows.map((p,i)=>`<section class="pair">
+    <div><span class="tag">#${p.id}</span><span class="tag">${LV[p.level]}</span><span class="tag">${MECH[p.mech]||esc(p.mech)}</span>
+    ${p.init_diff===null?'<span class="tag warn">相机画幅不同</span>':(p.level==='strict'&&p.init_diff<3?'<span class="tag">初始画面一致</span>':'')}
+    <span class="muted">${esc(p.exact?p.s.task:p.s.task+' / '+p.f.task)}</span></div>
+    <div class="instr">${p.exact?esc(p.s.instruction):''}</div>
+    <div class="sides">${side(p,i,'s')}${side(p,i,'f')}</div></section>`).join('') : '<p class="muted">没有符合筛选条件的配对。</p>';
+}
+function get(x,key){ return key==='init'?x.init:(x[key]||{}).src; }
+let zkey='cam_head', zside='s';
+function drawZoom(){
+  const p=rows[zi]; const sides = zmode==='both'?['s','f']:[zside];
+  $('zrow').innerHTML = sides.map(k=>{const src=get(p[k],zkey); return `<figure>${src?`<img src="${src}">`:'<div class="empty">无此画面</div>'}<figcaption>${k==='s'?'成功':'失败'} · ${zkey==='init'?'初始':zkey} · ${p[k].robot}</figcaption></figure>`}).join('');
+  $('zhint').textContent = `#${p.id} ${p.f.instruction}　｜　← → 切换配对，空格切换并排/单张，I 切换初始/终局，Esc 关闭`;
+}
+const refilter = () => { render(); window.scrollTo(0,0); };
+$('levels').onclick = e => { if(e.target.dataset.l){level=e.target.dataset.l;refilter();} };
+$('list').onclick = e => { const d=e.target.dataset; if(d.i===undefined) return; zi=+d.i; zkey=d.key; zside=d.side; zmode=(zkey==='init'||zkey==='cam_head')?'both':'one'; drawZoom(); $('zoom').classList.add('open'); };
+$('zoom').onclick = () => $('zoom').classList.remove('open');
+document.onkeydown = e => {
+  if(!$('zoom').classList.contains('open')) return;
+  if(e.key==='Escape') $('zoom').classList.remove('open');
+  else if(e.key==='ArrowRight') zi=(zi+1)%rows.length;
+  else if(e.key==='ArrowLeft') zi=(zi-1+rows.length)%rows.length;
+  else if(e.key===' '){ e.preventDefault(); if(zmode==='both'){zmode='one';zside='s';} else if(zside==='s') zside='f'; else zmode='both'; }
+  else if(e.key==='i'||e.key==='I') zkey = zkey==='init'?'cam_head':'init';
+  drawZoom();
+};
+for (const id of ['scope','status','mech','claim','fresh']) $(id).onchange=refilter;
+$('showinit').onchange=render;
+$('q').oninput=render;
+render();
+</script>
+</body>
+</html>
